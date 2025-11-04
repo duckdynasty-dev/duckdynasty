@@ -1,0 +1,195 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-[#1b1d28];
+  }
+}
+
+.hero-text {
+  color: var(--accent-01, #fffbf9);
+  text-shadow: 0 8px 0 #1b1d28;
+
+  /* Display */
+  -webkit-text-stroke-width: 4px;
+  -webkit-text-stroke-color: var(#1b1d28);
+  font-family: "Jersey 10";
+  font-size: 128px;
+  font-style: normal;
+  font-weight: 400;
+  line-height: 80%; /* 102.4px */
+}
+
+.token-bg {
+  border: 8px solid #b4c3ee;
+  background: linear-gradient(
+      0deg,
+      rgba(180, 195, 238, 0.08) 0%,
+      rgba(180, 195, 238, 0.08) 100%
+    ),
+    #1b1d28;
+  box-shadow: 0 16px 4px 0 rgba(180, 195, 238, 0.5) inset;
+}
+
+.ready-to-hatch {
+  border: 1px solid var(--dark, #1b1d28);
+  background: #1b1d28;
+  box-shadow: 0 16px 0 0 #503b2d;
+}
+
+/* Flying left <-> right (with auto flip) */
+.airplane-wrapper {
+  position: absolute; /* so it can move over the hero */
+  top: 15%; /* adjust to taste */
+  left: 0;
+  width: var(--planeW, 320px); /* keep in sync with your image width */
+  animation: flyBackForth var(--dur, 12s) linear infinite;
+  pointer-events: none;
+  z-index: -1; /* behind content, like your original */
+}
+
+.airplane {
+  animation: bobbing var(--bobDur, 3s) ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes flyBackForth {
+  0% {
+    left: 0;
+    transform: scaleX(1);
+  }
+  50% {
+    left: calc(100vw - var(--planeW, 320px));
+    transform: scaleX(1);
+  }
+  50.01% {
+    transform: scaleX(-1);
+  } /* flip to face left */
+  100% {
+    left: 0;
+    transform: scaleX(-1);
+  }
+}
+
+@keyframes bobbing {
+  0% {
+    transform: translateY(0);
+  }
+  25% {
+    transform: translateY(calc(var(--amp, 16px) * -1));
+  }
+  50% {
+    transform: translateY(0);
+  }
+  75% {
+    transform: translateY(var(--amp, 12px));
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+/* Horizontal patrol: left -> right -> left, with auto flip */
+.duck-patrol {
+  position: absolute;
+  top: var(--top, 30%); /* vertical placement */
+  left: 0;
+  width: var(--planeW, 320px);
+  will-change: transform;
+  animation: duck-patrol var(--dur, 12s) linear infinite;
+}
+
+@keyframes duck-patrol {
+  0% {
+    transform: translateX(0) scaleX(1);
+  }
+  49.9% {
+    transform: translateX(calc(100vw - var(--planeW, 320px))) scaleX(1);
+  }
+  /* flip when reaching the right edge */
+  50% {
+    transform: translateX(calc(100vw - var(--planeW, 320px))) scaleX(-1);
+  }
+  100% {
+    transform: translateX(0) scaleX(-1);
+  }
+}
+
+/* Vertical bobbing (separate wrapper so transforms don't conflict) */
+.duck-bob {
+  will-change: transform;
+  animation: duck-bob var(--bobDur, 3s) ease-in-out infinite;
+}
+
+@keyframes duck-bob {
+  0% {
+    transform: translateY(0);
+  }
+  25% {
+    transform: translateY(calc(var(--amp, 16px) * -1));
+  }
+  50% {
+    transform: translateY(0);
+  }
+  75% {
+    transform: translateY(var(--amp, 12px));
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+@layer utilities {
+  .pixelated {
+    image-rendering: pixelated;
+    image-rendering: crisp-edges; /* fallback */
+    image-rendering: -moz-crisp-edges; /* Firefox legacy */
+    /* old IE only: */
+    /* -ms-interpolation-mode: nearest-neighbor; */
+  }
+}
+
+/* Blend-in HUD scrollbar */
+.hud-scroll {
+  /* keeps layout from jumping when the bar appears */
+  scrollbar-gutter: stable;
+}
+
+/* Firefox */
+.hud-scroll {
+  scrollbar-width: thin;
+  /* thumb, then track */
+  scrollbar-color: rgba(255, 255, 255, 0.3) rgba(255, 255, 255, 0.08);
+}
+
+/* Chromium/WebKit */
+.hud-scroll::-webkit-scrollbar {
+  width: 14px; /* matches the mock’s chunky feel */
+}
+
+.hud-scroll::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.08); /* faint to blend with tan panel */
+  border-radius: 8px;
+  /* subtle inset edge to mimic pixel frame groove */
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2),
+    inset 0 0 6px rgba(0, 0, 0, 0.12);
+}
+
+.hud-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.3);
+  border-radius: 8px;
+  border: 2px solid rgba(0, 0, 0, 0.25); /* tiny dark rim like the HUD borders */
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25),
+    /* inner highlight */ 0 0 0 1px rgba(0, 0, 0, 0.15); /* outer edge to pop on tan bg */
+}
+
+.hud-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.4);
+}
+
+.image-rendering-pixelated {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
