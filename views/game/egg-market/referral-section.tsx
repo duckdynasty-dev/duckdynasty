@@ -1,7 +1,7 @@
 "use client";
 import NineSlicePanel from "@/components/game/nine-slice-panel";
 import { useReferralStore } from "@/lib/store/referral-store";
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import PixelTitle from "@/components/pixel-title";
 import { cn } from "@/lib/utils";
@@ -9,17 +9,40 @@ import { jersey, opensans } from "@/public/fonts";
 import { useCurrentAccount } from "@mysten/dapp-kit";
 import { createSetReferrerTransaction } from "@/lib/contracts/transactions";
 import { useTransaction } from "@/lib/hooks/useContract";
+import { useCanSetReferrer } from "@/lib/hooks/useContractQuery";
+import { useQueryClient } from "@tanstack/react-query";
+
+const REFERRAL_DISMISSED_KEY = "duck_referral_dismissed";
 
 const ReferralSection = () => {
   const { referralCode, setReferralCode } = useReferralStore((state) => state);
   const currentAccount = useCurrentAccount();
   const [isSettingReferrer, setIsSettingReferrer] = useState(false);
+  const [isDismissed, setIsDismissed] = useState(false);
+  const { data: canSetReferrer } = useCanSetReferrer();
+  const queryClient = useQueryClient();
   const {
     execute,
     isLoading: isHatching,
     // error: txError,
     // success,
   } = useTransaction();
+
+  // Check localStorage on mount for dismiss state
+  useEffect(() => {
+    if (currentAccount?.address) {
+      const dismissed = localStorage.getItem(
+        `${REFERRAL_DISMISSED_KEY}_${currentAccount.address}`
+      );
+      setIsDismissed(dismissed === "true");
+    }
+  }, [currentAccount?.address]);
+
+  // Don't render if user can't set a referrer (already has one or already purchased)
+  // Also don't render if user has dismissed the popup
+  if (canSetReferrer) {
+    return null;
+  }
 
   // Helper function to handle referral code changes
   const handleReferralCodeChange = (value: string) => {
@@ -29,6 +52,17 @@ const ReferralSection = () => {
       localStorage.setItem("duck_sui_referral_code", value);
     } else {
       localStorage.removeItem("duck_sui_referral_code");
+    }
+  };
+
+  // Handle skip/dismiss - user doesn't want to set a referrer
+  const handleSkip = () => {
+    if (currentAccount?.address) {
+      localStorage.setItem(
+        `${REFERRAL_DISMISSED_KEY}_${currentAccount.address}`,
+        "true"
+      );
+      setIsDismissed(!isDismissed);
     }
   };
 
@@ -65,10 +99,16 @@ const ReferralSection = () => {
       const tx = createSetReferrerTransaction(referralCode);
       await execute(tx, {
         onSuccess: () => {
-          alert(
-            "Referrer set successfully! This will be used for all future pack purchases."
-          );
           setReferralCode("");
+          // Invalidate the canSetReferrer query to refresh the check
+          queryClient.invalidateQueries({ queryKey: ["canSetReferrer"] });
+          // Also mark as dismissed in localStorage
+          if (currentAccount?.address) {
+            localStorage.setItem(
+              `${REFERRAL_DISMISSED_KEY}_${currentAccount.address}`,
+              "true"
+            );
+          }
         },
         onError: (error) => {
           alert(`Failed to set referrer: ${error}`);
@@ -76,11 +116,13 @@ const ReferralSection = () => {
       });
     } catch (error) {
       console.error("Error setting referrer:", error);
-      alert("Error preparing transaction. Please try again.");
+      // alert("Error preparing transaction. Please try again.");
     } finally {
       setIsSettingReferrer(false);
     }
   };
+
+  if (!isDismissed) return null;
 
   return (
     <div className="fixed flex justify-center items-center top-0 left-0 h-full w-full bg-[#000000]/[0.5] z-[9999999]">
@@ -124,7 +166,7 @@ const ReferralSection = () => {
                   "ty-descriptions text-dark opacity-50"
                 )}
               >
-                No ref? Leave it blank.
+                No ref? Click Skip to continue.
               </p>
             </div>
 
@@ -134,6 +176,17 @@ const ReferralSection = () => {
               onChange={(e) => handleReferralCodeChange(e.target.value)}
               className="border-2 border-[#515151] bg-[#1B1D28] shadow-[0_4px_0_0_#D7D7D7] w-full outline-none text-center text-white p-2"
             />
+
+            {/* Skip button */}
+            <button
+              onClick={handleSkip}
+              className={cn(
+                jersey.className,
+                "text-dark/60 hover:text-dark text-lg underline transition-colors cursor-pointer"
+              )}
+            >
+              Skip
+            </button>
           </div>
         </NineSlicePanel>
 

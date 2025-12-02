@@ -40,7 +40,7 @@ export default function PixelTitle({ text, className, color }: PixelTitle) {
         }
         /* Optional tiny "shadow" under the outline for depth */
         .drop {
-          filter: drop-shadow(0 6px 0 rgba(0, 0, 0, 1));
+          filter: drop-shadow(0 6px 0 rgba(27, 29, 40, 1));
         }
       `}</style>
     </>

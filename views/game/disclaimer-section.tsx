@@ -1,24 +1,34 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import React from "react";
 import Image from "next/image";
 import { cn } from "@/lib/utils";
 import { jersey } from "@/public/fonts";
 
-const DisclaimerSection = () => {
+interface IDisclaimer {
+  setDisclaimer: any;
+}
+
+const DisclaimerSection = ({ setDisclaimer }: IDisclaimer) => {
   return (
-    <>
-      <div className="flex justify-center items-center bg-[url('/assets/game/background/bg-disclaimer.png')] bg-center bg-no-repeat bg-cover min-h-[612px] relative">
+    <main className="z-[99999999999] fixed top-0 left-0 w-full h-full overflow-y-auto bg-dark">
+      <div className="flex justify-center items-center bg-[url('/assets/game/background/bg-disclaimer.png')] bg-center bg-no-repeat bg-cover min-h-[255px] lg:min-h-[612px] relative">
         <Image
           src={"/assets/game/disclaimer/disclaimer.png"}
           alt={"disclaimer"}
           height={98}
           width={340.738}
-          className="absolute -bottom-14"
+          className="absolute -bottom-14 z-[999999]"
         />
       </div>
 
-      <div className="flex justify-center items-center">
+      <div className="relative flex justify-center items-center bg-dark">
         <div className="flex flex-col justify-center items-center gap-4 p-16 w-full max-w-[1200px]">
-          <p className={cn(jersey.className, "ty-h5 text-center")}>
+          <p
+            className={cn(
+              jersey.className,
+              "ty-descriptions lg:ty-h5 text-center"
+            )}
+          >
             <span className="text-accent-01">Duck Dynasty: Quack to Earn </span>
             <span className="text-accent-01/[0.72]">
               {" "}
@@ -34,7 +44,12 @@ const DisclaimerSection = () => {
             </span>
           </p>
 
-          <p className={cn(jersey.className, "ty-h5 text-center")}>
+          <p
+            className={cn(
+              jersey.className,
+              "ty-descriptions lg:ty-h5 text-center"
+            )}
+          >
             <span className="text-accent-01/[0.72]">
               Participation in Duck Dynasty is intended
             </span>
@@ -53,7 +68,12 @@ const DisclaimerSection = () => {
             </span>
           </p>
 
-          <p className={cn(jersey.className, "ty-h5 text-center")}>
+          <p
+            className={cn(
+              jersey.className,
+              "ty-descriptions lg:ty-h5 text-center"
+            )}
+          >
             <span className="text-accent-01/[0.72]">
               All in-game content, including marketing materials and community
               posts, is designed to enhance the user experience and
@@ -66,12 +86,18 @@ const DisclaimerSection = () => {
           </p>
 
           <p
-            className={cn(jersey.className, "ty-h5 text-center text-[#FFA413]")}
+            className={cn(
+              jersey.className,
+              "ty-descriptions lg:ty-h5 text-center text-[#FFA413]"
+            )}
           >
             Always do your own research (DYOR). Play responsibly. Quack wisely.
           </p>
 
-          <button className="hover:opacity-50 ease-out duration-200">
+          <button
+            onClick={() => setDisclaimer(false)}
+            className="hover:opacity-50 ease-out duration-200"
+          >
             <Image
               src={"/assets/game/disclaimer/understand.png"}
               alt={"understand"}
@@ -81,7 +107,7 @@ const DisclaimerSection = () => {
           </button>
         </div>
       </div>
-    </>
+    </main>
   );
 };
 

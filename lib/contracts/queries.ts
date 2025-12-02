@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unused-vars */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { SuiClient } from "@mysten/sui/client";
 import { Transaction } from "@mysten/sui/transactions";
@@ -26,9 +27,86 @@ export async function getPackSupplyStatus(client: SuiClient) {
       transactionBlock: tx,
     });
 
+    // Also fetch the PackSupply object directly to get currentBatchNumber
+    const packSupplyObject = await client.getObject({
+      id: CONTRACTS.PACK_SUPPLY,
+      options: { showContent: true },
+    });
+
+    let currentBatchNumber = 0;
+    if (
+      packSupplyObject.data?.content &&
+      "fields" in packSupplyObject.data.content
+    ) {
+      const fields = packSupplyObject.data.content.fields as any;
+      currentBatchNumber = Number(fields.current_batch_number || 0);
+    }
+
     if (result.results && result.results[0]?.returnValues) {
-      const [totalRemaining, lastRefreshTime, startTime] =
-        result.results[0].returnValues;
+      // Contract now returns: (packs_minted, batch_total, last_refresh_time, start_time, is_genesis_batch)
+      const [
+        packsMintedBytes,
+        batchTotalBytes,
+        lastRefreshTime,
+        startTime,
+        isGenesisBatchBytes,
+      ] = result.results[0].returnValues;
+
+      // Helper function to decode byte array to number (little-endian)
+      const decodeBytesToNumber = (bytes: number[]): number => {
+        if (!bytes || bytes.length === 0) return 0;
+        let result = 0;
+        for (let i = 0; i < bytes.length; i++) {
+          result += bytes[i] * Math.pow(2, 8 * i);
+        }
+        return result;
+      };
+
+      const packsMinted = decodeBytesToNumber(packsMintedBytes[0] as any);
+      const batchTotal = decodeBytesToNumber(batchTotalBytes[0] as any);
+      const isGenesisBatch = (isGenesisBatchBytes[0] as any)[0] === 1;
+
+      // Calculate remainingPacks for backwards compatibility
+      const remainingPacks = batchTotal - packsMinted;
+
+      return {
+        packsMinted,
+        batchTotal,
+        remainingPacks, // Kept for backwards compatibility
+        lastRefreshTime: decodeBytesToNumber(lastRefreshTime[0] as any),
+        startTime: decodeBytesToNumber(startTime[0] as any),
+        currentBatchNumber,
+        isGenesisBatch,
+      };
+    }
+    return null;
+  } catch (error) {
+    console.error("Error fetching pack supply status:", error);
+    return null;
+  }
+}
+
+/**
+ * Get per-pack-type supply status
+ * Returns remaining and max limits for each pack type (basic, rare, golden)
+ */
+export async function getPerTypeSupplyStatus(client: SuiClient) {
+  try {
+    const tx = new Transaction();
+    tx.moveCall({
+      target: FUNCTIONS.GET_PER_TYPE_SUPPLY_STATUS,
+      arguments: [tx.object(CONTRACTS.PER_TYPE_SUPPLY)],
+    });
+
+    const result = await client.devInspectTransactionBlock({
+      sender:
+        "0x0000000000000000000000000000000000000000000000000000000000000000",
+      transactionBlock: tx,
+    });
+
+    if (result.results && result.results[0]?.returnValues) {
+      // Contract returns: (basic_remaining, rare_remaining, golden_remaining, max_basic, max_rare, max_golden)
+      const values = result.results[0].returnValues;
 
       // Helper function to decode byte array to number (little-endian)
       const decodeBytesToNumber = (bytes: number[]): number => {
@@ -41,14 +119,17 @@ export async function getPackSupplyStatus(client: SuiClient) {
       };
 
       return {
-        remainingPacks: decodeBytesToNumber(totalRemaining[0] as any),
-        lastRefreshTime: decodeBytesToNumber(lastRefreshTime[0] as any),
-        startTime: decodeBytesToNumber(startTime[0] as any),
+        basicRemaining: decodeBytesToNumber(values[0][0] as any),
+        rareRemaining: decodeBytesToNumber(values[1][0] as any),
+        goldenRemaining: decodeBytesToNumber(values[2][0] as any),
+        maxBasicPerBatch: decodeBytesToNumber(values[3][0] as any),
+        maxRarePerBatch: decodeBytesToNumber(values[4][0] as any),
+        maxGoldenPerBatch: decodeBytesToNumber(values[5][0] as any),
       };
     }
     return null;
   } catch (error) {
-    console.error("Error fetching pack supply status:", error);
+    console.error("Error fetching per-type supply status:", error);
     return null;
   }
 }
@@ -112,6 +193,63 @@ export async function getCurrentPackPrices(client: SuiClient) {
   }
 }
 
+export async function getGenesisPackPrices(client: SuiClient) {
+  try {
+    const tx = new Transaction();
+    tx.moveCall({
+      target: FUNCTIONS.GET_GENESIS_PACK_PRICES,
+      arguments: [tx.object(CONTRACTS.PACK_SUPPLY)],
+    });
+
+    const result = await client.devInspectTransactionBlock({
+      sender:
+        "0x0000000000000000000000000000000000000000000000000000000000000000",
+      transactionBlock: tx,
+    });
+
+    console.log("Genesis pack prices query result:", result);
+
+    // Check for errors
+    if (result.error) {
+      console.error("Query returned error:", result.error);
+      return null;
+    }
+
+    if (result.results && result.results[0]?.returnValues) {
+      const values = result.results[0].returnValues;
+      console.log("Genesis pack prices return values:", values);
+
+      // Helper function to decode byte array to BigInt (little-endian u64)
+      const decodeBytesToBigInt = (bytes: number[]): bigint => {
+        if (!bytes || bytes.length === 0) return BigInt(0);
+        let result = BigInt(0);
+        for (let i = 0; i < bytes.length; i++) {
+          result += BigInt(bytes[i]) << BigInt(8 * i);
+        }
+        return result;
+      };
+
+      const prices = {
+        whitelistBasicSuiCost: decodeBytesToBigInt(values[0][0] as any),
+        whitelistRareSuiCost: decodeBytesToBigInt(values[1][0] as any),
+        whitelistGoldenSuiCost: decodeBytesToBigInt(values[2][0] as any),
+        publicBasicSuiCost: decodeBytesToBigInt(values[3][0] as any),
+        publicRareSuiCost: decodeBytesToBigInt(values[4][0] as any),
+        publicGoldenSuiCost: decodeBytesToBigInt(values[5][0] as any),
+      };
+
+      console.log("Parsed genesis pack prices:", prices);
+      return prices;
+    }
+
+    console.error("No return values in genesis pack prices query");
+    return null;
+  } catch (error) {
+    console.error("Error fetching genesis pack prices:", error);
+    return null;
+  }
+}
+
 /**
  * USER DUCK NFT QUERIES
  */
@@ -138,9 +276,11 @@ export async function getUserDuckNFTs(client: SuiClient, ownerAddress: string) {
             name: fields.name || "Duck Dynasty NFT",
             rarity: parseInt(fields.rarity),
             rarityName:
+              fields.rarity_name ||
               RARITY_NAMES[
                 parseInt(fields.rarity) as keyof typeof RARITY_NAMES
-              ] || "Unknown",
+              ] ||
+              "Unknown",
             imageUrl: fields.image_url || "",
             description: fields.description || "",
             mintTimestamp: parseInt(fields.mint_timestamp),
@@ -304,78 +444,205 @@ export async function hasUserKiosk(
  * Get all Duck NFTs in a user's kiosk
  * This queries the kiosk's dynamic fields to get locked NFTs
  */
+/**
+ * Check if a specific duck is locked in a kiosk
+ * Locked ducks require unlock transaction before staking
+ */
+export async function isDuckLocked(
+  client: SuiClient,
+  kioskId: string,
+  duckId: string
+): Promise<boolean> {
+  try {
+    // In Sui kiosks, locked items have a Lock dynamic field
+    // We check for the existence of this field to determine lock status
+    const lockField = await client.getDynamicFieldObject({
+      parentId: kioskId,
+      name: {
+        type: "0x2::object::ID",
+        value: duckId,
+      },
+    });
+
+    // If we can fetch the object and it has a Lock field, it's locked
+    if (lockField.data && "content" in lockField.data) {
+      const content = lockField.data.content as any;
+      // Check if this is a kiosk Lock structure
+      if (content.type && content.type.includes("0x2::kiosk::Lock")) {
+        return true;
+      }
+    }
+
+    return false;
+  } catch (error: any) {
+    // If field doesn't exist or error, duck is not locked (just placed)
+    return false;
+  }
+}
+
 export async function getUserKioskNFTs(client: SuiClient, kioskId: string) {
   try {
     console.log("[getUserKioskNFTs] Querying kiosk:", kioskId);
 
-    // Query dynamic fields of the kiosk to get locked NFTs
-    const dynamicFields = await client.getDynamicFields({
-      parentId: kioskId,
-    });
+    // Paginate through ALL dynamic fields of the kiosk to get NFTs
+    let allFields: any[] = [];
+    let hasNextPage = true;
+    let cursor: string | null | undefined = null;
+
+    while (hasNextPage) {
+      const dynamicFieldsPage = await client.getDynamicFields({
+        parentId: kioskId,
+        cursor,
+        limit: 50,
+      });
+
+      allFields = allFields.concat(dynamicFieldsPage.data);
+      hasNextPage = dynamicFieldsPage.hasNextPage;
+      cursor = dynamicFieldsPage.nextCursor;
+    }
 
     console.log(
       "[getUserKioskNFTs] Found",
-      dynamicFields.data.length,
-      "dynamic fields"
+      allFields.length,
+      "total dynamic fields"
+    );
+
+    // Filter to only DuckNFT items from the current package
+    const duckFields = allFields.filter((field: any) => {
+      // Check if this is a DuckNFT from the current package by examining the field metadata
+      if (
+        field.objectType &&
+        field.objectType.includes(`${CONTRACTS.PACKAGE_ID}::duck_nft::DuckNFT`)
+      ) {
+        return true;
+      }
+      // Also check if it's a kiosk Item (we'll need to fetch it to check the actual NFT type)
+      if (field.name && field.name.type === "0x2::kiosk::Item") {
+        return true;
+      }
+      return false;
+    });
+
+    console.log(
+      "[getUserKioskNFTs] Filtered to",
+      duckFields.length,
+      "potential duck fields"
     );
 
     const ducks = [];
 
-    // Fetch each dynamic field to get the NFT data
-    for (const field of dynamicFields.data) {
+    // Fetch each potential duck field
+    for (const field of duckFields) {
       try {
-        console.log("[getUserKioskNFTs] Fetching field:", field.objectId);
+        // If the field metadata already tells us it's a DuckNFT from current package, fetch it directly
+        if (
+          field.objectType &&
+          field.objectType.includes(
+            `${CONTRACTS.PACKAGE_ID}::duck_nft::DuckNFT`
+          )
+        ) {
+          console.log(
+            "[getUserKioskNFTs] Found duck from field metadata:",
+            field.objectId
+          );
 
-        const fieldObj = await client.getObject({
-          id: field.objectId,
-          options: {
-            showContent: true,
-          },
-        });
+          const nftObj = await client.getObject({
+            id: field.objectId,
+            options: { showContent: true },
+          });
 
-        console.log(
-          "[getUserKioskNFTs] Field data:",
-          JSON.stringify(fieldObj.data, null, 2)
-        );
+          if (nftObj.data?.content && "fields" in nftObj.data.content) {
+            const nftFields = nftObj.data.content.fields as any;
+            const duckId = nftObj.data.objectId;
 
-        if (fieldObj.data?.content && "fields" in fieldObj.data.content) {
-          const content = fieldObj.data.content as any;
-          const objectType = content.type || "";
+            // Check if this duck is locked in the kiosk
+            const isLocked = await isDuckLocked(client, kioskId, duckId);
 
-          console.log("[getUserKioskNFTs] Object type:", objectType);
-
-          // Check if this is a DuckNFT from the CURRENT package deployment
+            ducks.push({
+              id: duckId,
+              name: nftFields.name || "Duck Dynasty NFT",
+              rarity: parseInt(nftFields.rarity),
+              rarityName:
+                nftFields.rarity_name ||
+                RARITY_NAMES[
+                  parseInt(nftFields.rarity) as keyof typeof RARITY_NAMES
+                ] ||
+                "Unknown",
+              imageUrl: nftFields.image_url || "",
+              description: nftFields.description || "",
+              mintTimestamp: parseInt(nftFields.mint_timestamp || "0"),
+              packType: parseInt(nftFields.pack_type || "0"),
+              inKiosk: true,
+              isLocked,
+            });
+          }
+        }
+        // For kiosk Items, we need to extract the NFT ID from the field name and fetch it
+        else if (field.name && field.name.type === "0x2::kiosk::Item") {
+          const fieldName = field.name;
           if (
-            objectType.includes(`${CONTRACTS.PACKAGE_ID}::duck_nft::DuckNFT`)
+            fieldName &&
+            typeof fieldName === "object" &&
+            "value" in fieldName
           ) {
-            const nftData = content.fields;
-            console.log("[getUserKioskNFTs] Found Duck NFT! Data:", nftData);
+            const nftId = fieldName.value;
 
-            // Verify it has the expected fields
-            if (nftData.rarity !== undefined && nftData.name) {
-              ducks.push({
-                id: nftData.id?.id || field.objectId,
-                name: nftData.name || "Duck Dynasty NFT",
-                rarity: parseInt(nftData.rarity),
-                rarityName:
-                  RARITY_NAMES[
-                    parseInt(nftData.rarity) as keyof typeof RARITY_NAMES
-                  ] || "Unknown",
-                imageUrl: nftData.image_url || "",
-                description: nftData.description || "",
-                mintTimestamp: parseInt(nftData.mint_timestamp || "0"),
-                packType: parseInt(nftData.pack_type || "0"),
-                inKiosk: true, // Flag to indicate this is in a kiosk
+            // Check if this field's objectId contains our package ID (optimization)
+            if (
+              field.objectType &&
+              !field.objectType.includes(CONTRACTS.PACKAGE_ID)
+            ) {
+              continue; // Skip NFTs from other packages
+            }
+
+            try {
+              const nftObj = await client.getObject({
+                id: nftId as string,
+                options: { showContent: true },
               });
+
+              if (nftObj.data?.content && "fields" in nftObj.data.content) {
+                const nftType = (nftObj.data.content as any).type || "";
+
+                // Only include if it's from the CURRENT package
+                if (
+                  nftType.includes(`${CONTRACTS.PACKAGE_ID}::duck_nft::DuckNFT`)
+                ) {
+                  const nftFields = nftObj.data.content.fields as any;
+                  const duckId = nftObj.data.objectId;
+
+                  // Check if this duck is locked in the kiosk
+                  const isLocked = await isDuckLocked(client, kioskId, duckId);
+
+                  ducks.push({
+                    id: duckId,
+                    name: nftFields.name || "Duck Dynasty NFT",
+                    rarity: parseInt(nftFields.rarity),
+                    rarityName:
+                      nftFields.rarity_name ||
+                      RARITY_NAMES[
+                        parseInt(nftFields.rarity) as keyof typeof RARITY_NAMES
+                      ] ||
+                      "Unknown",
+                    imageUrl: nftFields.image_url || "",
+                    description: nftFields.description || "",
+                    mintTimestamp: parseInt(nftFields.mint_timestamp || "0"),
+                    packType: parseInt(nftFields.pack_type || "0"),
+                    inKiosk: true,
+                    isLocked,
+                  });
+                }
+              }
+            } catch (nftError) {
+              console.warn(
+                "[getUserKioskNFTs] Error fetching NFT object:",
+                nftError
+              );
             }
           }
         }
       } catch (fieldError) {
-        console.warn(
-          "[getUserKioskNFTs] Error fetching kiosk field:",
-          fieldError
-        );
-        // Continue to next field
+        console.warn("[getUserKioskNFTs] Error processing field:", fieldError);
       }
     }
 
@@ -496,8 +763,21 @@ export async function getUserNests(client: SuiClient, ownerAddress: string) {
             const duckData = duckFields.duck.fields || duckFields.duck;
             duck = {
               id: duckData.id?.id || duckData.id || "",
+              name:
+                duckData.name ||
+                `Duck #${(duckData.id?.id || duckData.id || "").slice(0, 6)}`,
               rarity: parseInt(duckData.rarity) || 0,
+              rarityName:
+                duckData.rarity_name ||
+                ["Common", "Queen", "King", "Golden"][
+                  parseInt(duckData.rarity) || 0
+                ],
+              imageUrl: duckData.image_url || "",
+              description: duckData.description || "",
+              packType: parseInt(duckData.pack_type) || 0,
+              mintTimestamp: parseInt(duckData.mint_timestamp) || 0,
               lastHarvest: parseInt(duckFields.last_harvest_time) || 0,
+              stakeTime: parseInt(duckFields.stake_time) || 0,
             };
           }
         }
@@ -527,157 +807,31 @@ export async function getUserNests(client: SuiClient, ownerAddress: string) {
 }
 
 /**
- * OVERFLOW SALE QUERIES
- */
-
-export async function getSaleStatus(client: SuiClient) {
-  try {
-    const obj = await client.getObject({
-      id: CONTRACTS.OVERFLOW_SALE,
-      options: { showContent: true },
-    });
-
-    if (obj.data?.content && "fields" in obj.data.content) {
-      const fields = obj.data.content.fields as any;
-      return {
-        isPublicSaleOpen: fields.is_public_sale_open || false,
-        isPublicClaimOpen: fields.is_public_claim_open || false,
-        totalRaised: BigInt(fields.total_sui_raised || 0),
-        hardCap: BigInt(fields.hard_cap || 0),
-        tokenPrice: BigInt(fields.token_price || 0),
-        totalTokensAllocated: BigInt(fields.total_tokens_allocated || 0),
-      };
-    }
-    return null;
-  } catch (error) {
-    console.error("Error fetching sale status:", error);
-    return null;
-  }
-}
-
-export async function getUserParticipation(
-  client: SuiClient,
-  userAddress: string
-) {
-  try {
-    const result = await client.devInspectTransactionBlock({
-      sender: userAddress,
-      transactionBlock: {
-        kind: "moveCall",
-        target: FUNCTIONS.GET_USER_PARTICIPATION,
-        arguments: [CONTRACTS.OVERFLOW_SALE, userAddress],
-      } as any,
-    });
-
-    if (result.results && result.results[0]?.returnValues) {
-      const [contribution, hasClaimed, hasRefunded] =
-        result.results[0].returnValues;
-
-      // Helper function to decode byte array to BigInt (little-endian u64)
-      const decodeBytesToBigInt = (bytes: number[]): bigint => {
-        if (!bytes || bytes.length === 0) return BigInt(0);
-        let result = BigInt(0);
-        for (let i = 0; i < bytes.length; i++) {
-          result += BigInt(bytes[i]) << BigInt(8 * i);
-        }
-        return result;
-      };
-
-      return {
-        contribution: decodeBytesToBigInt(contribution[0] as any),
-        hasClaimed: Boolean(hasClaimed[0]),
-        hasRefunded: Boolean(hasRefunded[0]),
-      };
-    }
-    return null;
-  } catch (error) {
-    console.error("Error fetching user participation:", error);
-    return null;
-  }
-}
-
-/**
- * TOKENOMICS QUERIES
- */
-
-export async function getTokenomicsInfo(client: SuiClient) {
-  try {
-    const result = await client.devInspectTransactionBlock({
-      sender:
-        "0x0000000000000000000000000000000000000000000000000000000000000000",
-      transactionBlock: {
-        kind: "moveCall",
-        target: FUNCTIONS.GET_TOKENOMICS_INFO,
-        arguments: [CONTRACTS.TOKENOMICS],
-      } as any,
-    });
-
-    if (result.results && result.results[0]?.returnValues) {
-      const values = result.results[0].returnValues;
-
-      // Helper function to decode byte array to BigInt (little-endian u64)
-      const decodeBytesToBigInt = (bytes: number[]): bigint => {
-        if (!bytes || bytes.length === 0) return BigInt(0);
-        let result = BigInt(0);
-        for (let i = 0; i < bytes.length; i++) {
-          result += BigInt(bytes[i]) << BigInt(8 * i);
-        }
-        return result;
-      };
-
-      return {
-        totalBurned: decodeBytesToBigInt(values[0][0] as any),
-        totalMintedRewards: decodeBytesToBigInt(values[1][0] as any),
-        liquidityRemaining: decodeBytesToBigInt(values[2][0] as any),
-        marketingRemaining: decodeBytesToBigInt(values[3][0] as any),
-        teamRemaining: decodeBytesToBigInt(values[4][0] as any),
-        advisorsRemaining: decodeBytesToBigInt(values[5][0] as any),
-        treasuryRemaining: decodeBytesToBigInt(values[6][0] as any),
-      };
-    }
-    return null;
-  } catch (error) {
-    console.error("Error fetching tokenomics info:", error);
-    return null;
-  }
-}
-
-/**
- * LIQUIDITY VAULT QUERY
- */
-
-export async function getLiquidityVaultBalance(client: SuiClient) {
-  try {
-    const obj = await client.getObject({
-      id: CONTRACTS.LIQUIDITY_VAULT,
-      options: { showContent: true },
-    });
-
-    if (obj.data?.content && "fields" in obj.data.content) {
-      const fields = obj.data.content.fields as any;
-      return BigInt(fields.sui_balance || 0);
-    }
-    return BigInt(0);
-  } catch (error) {
-    console.error("Error fetching liquidity vault balance:", error);
-    return BigInt(0);
-  }
-}
-
-/**
  * ANALYTICS QUERIES
  */
 
 export async function getTotalDucksMinted(client: SuiClient): Promise<number> {
   try {
-    // Query all DuckNFT objects ever created
-    const response = await client.queryEvents({
-      query: {
-        MoveEventType: `${CONTRACTS.PACKAGE_ID}::duck_nft::PackPurchased`,
-      },
-    });
+    let totalCount = 0;
+    let hasNextPage = true;
+    let cursor: any;
 
-    return response.data.length;
+    // Paginate through all PackPurchased events
+    while (hasNextPage) {
+      const response = await client.queryEvents({
+        query: {
+          MoveEventType: `${CONTRACTS.PACKAGE_ID}::duck_nft::PackPurchased`,
+        },
+        cursor,
+        limit: 50,
+      });
+
+      totalCount += response.data.length;
+      hasNextPage = response.hasNextPage;
+      cursor = response.nextCursor;
+    }
+
+    return totalCount;
   } catch (error) {
     console.error("Error fetching total ducks minted:", error);
     return 0;
@@ -686,12 +840,6 @@ export async function getTotalDucksMinted(client: SuiClient): Promise<number> {
 
 export async function getRarityDistribution(client: SuiClient) {
   try {
-    const events = await client.queryEvents({
-      query: {
-        MoveEventType: `${CONTRACTS.PACKAGE_ID}::duck_nft::PackPurchased`,
-      },
-    });
-
     const distribution = {
       common: 0,
       queen: 0,
@@ -699,15 +847,32 @@ export async function getRarityDistribution(client: SuiClient) {
       golden: 0,
     };
 
-    events.data.forEach((event) => {
-      if (event.parsedJson) {
-        const rarity = (event.parsedJson as any).rarity;
-        if (rarity === 0) distribution.common++;
-        else if (rarity === 1) distribution.queen++;
-        else if (rarity === 2) distribution.king++;
-        else if (rarity === 3) distribution.golden++;
-      }
-    });
+    let hasNextPage = true;
+    let cursor: any;
+
+    // Paginate through all PackPurchased events
+    while (hasNextPage) {
+      const response = await client.queryEvents({
+        query: {
+          MoveEventType: `${CONTRACTS.PACKAGE_ID}::duck_nft::PackPurchased`,
+        },
+        cursor,
+        limit: 50,
+      });
+
+      response.data.forEach((event) => {
+        if (event.parsedJson) {
+          const rarity = (event.parsedJson as any).rarity;
+          if (rarity === 0) distribution.common++;
+          else if (rarity === 1) distribution.queen++;
+          else if (rarity === 2) distribution.king++;
+          else if (rarity === 3) distribution.golden++;
+        }
+      });
+
+      hasNextPage = response.hasNextPage;
+      cursor = response.nextCursor;
+    }
 
     return distribution;
   } catch (error) {
@@ -1033,6 +1198,904 @@ export async function getUserReferrer(
     return null;
   } catch (error) {
     console.error("Error fetching user referrer:", error);
+    return null;
+  }
+}
+
+export async function canSetReferrer(
+  client: SuiClient,
+  userAddress: string
+): Promise<boolean> {
+  try {
+    const tx = new Transaction();
+    tx.moveCall({
+      target: FUNCTIONS.CAN_SET_REFERRER,
+      arguments: [
+        tx.object(CONTRACTS.REFERRAL_REGISTRY),
+        tx.object(CONTRACTS.PACK_SUPPLY),
+        tx.pure.address(userAddress),
+      ],
+    });
+
+    const result = await client.devInspectTransactionBlock({
+      sender:
+        "0x0000000000000000000000000000000000000000000000000000000000000000",
+      transactionBlock: tx,
+    });
+
+    if (result.results && result.results[0]?.returnValues) {
+      const [canSet] = result.results[0].returnValues;
+      // Boolean is returned as a single byte: 1 = true, 0 = false
+      return (canSet[0] as any)[0] === 1;
+    }
+    return false;
+  } catch (error) {
+    console.error("Error checking if user can set referrer:", error);
+    return false;
+  }
+}
+
+/**
+ * SUPPLY CONSTANT QUERIES
+ * These replace hardcoded constants in the frontend with contract view functions
+ */
+
+/**
+ * Get the total number of NFTs minted globally (toward 5555 max)
+ */
+export async function getTotalMintedFromContract(
+  client: SuiClient
+): Promise<number> {
+  try {
+    const tx = new Transaction();
+    tx.moveCall({
+      target: `${CONTRACTS.PACKAGE_ID}::duck_nft::get_total_minted`,
+      arguments: [tx.object(CONTRACTS.PACK_SUPPLY)],
+    });
+
+    const result = await client.devInspectTransactionBlock({
+      sender:
+        "0x0000000000000000000000000000000000000000000000000000000000000000",
+      transactionBlock: tx,
+    });
+
+    if (result.results && result.results[0]?.returnValues) {
+      const [totalMinted] = result.results[0].returnValues;
+
+      // Helper function to decode byte array to number
+      const decodeBytesToNumber = (bytes: number[]): number => {
+        if (!bytes || bytes.length === 0) return 0;
+        let result = 0;
+        for (let i = 0; i < bytes.length; i++) {
+          result += bytes[i] * Math.pow(2, 8 * i);
+        }
+        return result;
+      };
+
+      return decodeBytesToNumber(totalMinted[0] as any);
+    }
+    return 0;
+  } catch (error) {
+    console.error("Error fetching total minted from contract:", error);
+    return 0;
+  }
+}
+
+/**
+ * Get the maximum total supply (5555)
+ */
+export async function getMaxTotalSupply(client: SuiClient): Promise<number> {
+  try {
+    const tx = new Transaction();
+    tx.moveCall({
+      target: `${CONTRACTS.PACKAGE_ID}::duck_nft::get_max_total_supply`,
+      arguments: [],
+    });
+
+    const result = await client.devInspectTransactionBlock({
+      sender:
+        "0x0000000000000000000000000000000000000000000000000000000000000000",
+      transactionBlock: tx,
+    });
+
+    if (result.results && result.results[0]?.returnValues) {
+      const [maxSupply] = result.results[0].returnValues;
+
+      // Helper function to decode byte array to number
+      const decodeBytesToNumber = (bytes: number[]): number => {
+        if (!bytes || bytes.length === 0) return 0;
+        let result = 0;
+        for (let i = 0; i < bytes.length; i++) {
+          result += bytes[i] * Math.pow(2, 8 * i);
+        }
+        return result;
+      };
+
+      return decodeBytesToNumber(maxSupply[0] as any);
+    }
+    return 5555; // Fallback to known constant
+  } catch (error) {
+    console.error("Error fetching max total supply from contract:", error);
+    return 5555; // Fallback to known constant
+  }
+}
+
+/**
+ * Get all supply constants from contract in a single call (most efficient)
+ * Returns: (max_total, genesis_batch_total, whitelist_allocation, public_phase_allocation, regular_batch, current_minted)
+ */
+export interface SupplyConstants {
+  maxTotalSupply: number; // 5555
+  genesisBatchTotal: number; // 600
+  whitelistAllocation: number; // 250
+  publicPhaseAllocation: number; // 350
+  regularBatchSupply: number; // 300
+  currentMinted: number; // Current progress toward 5555
+}
+
+export async function getSupplyConstants(
+  client: SuiClient
+): Promise<SupplyConstants | null> {
+  try {
+    const tx = new Transaction();
+    tx.moveCall({
+      target: `${CONTRACTS.PACKAGE_ID}::duck_nft::get_supply_constants`,
+      arguments: [tx.object(CONTRACTS.PACK_SUPPLY)],
+    });
+
+    const result = await client.devInspectTransactionBlock({
+      sender:
+        "0x0000000000000000000000000000000000000000000000000000000000000000",
+      transactionBlock: tx,
+    });
+
+    if (result.results && result.results[0]?.returnValues) {
+      const values = result.results[0].returnValues;
+
+      // Helper function to decode byte array to number
+      const decodeBytesToNumber = (bytes: number[]): number => {
+        if (!bytes || bytes.length === 0) return 0;
+        let result = 0;
+        for (let i = 0; i < bytes.length; i++) {
+          result += bytes[i] * Math.pow(2, 8 * i);
+        }
+        return result;
+      };
+
+      return {
+        maxTotalSupply: decodeBytesToNumber(values[0][0] as any),
+        genesisBatchTotal: decodeBytesToNumber(values[1][0] as any),
+        whitelistAllocation: decodeBytesToNumber(values[2][0] as any),
+        publicPhaseAllocation: decodeBytesToNumber(values[3][0] as any),
+        regularBatchSupply: decodeBytesToNumber(values[4][0] as any),
+        currentMinted: decodeBytesToNumber(values[5][0] as any),
+      };
+    }
+    return null;
+  } catch (error) {
+    console.error("Error fetching supply constants from contract:", error);
+    return null;
+  }
+}
+
+/**
+ * REWARDS PAGE STATISTICS QUERIES
+ * These queries support the Rewards page displaying global and per-user stats
+ */
+
+/**
+ * Global statistics for the Rewards page
+ */
+export interface GlobalStats {
+  commonMinted: number;
+  queenMinted: number;
+  kingMinted: number;
+  goldenMinted: number;
+  totalShtBurned: bigint;
+  shtBurnedToday: bigint;
+  lastBurnResetDay: number;
+}
+
+/**
+ * Get global statistics from duck_nft contract
+ * Returns: (common_minted, queen_minted, king_minted, golden_minted, total_sht_burned, sht_burned_today, last_burn_reset_day)
+ */
+export async function getGlobalStats(
+  client: SuiClient
+): Promise<GlobalStats | null> {
+  try {
+    const tx = new Transaction();
+    tx.moveCall({
+      target: FUNCTIONS.GET_GLOBAL_STATS,
+      arguments: [tx.object(CONTRACTS.GLOBAL_STATS)],
+    });
+
+    const result = await client.devInspectTransactionBlock({
+      sender:
+        "0x0000000000000000000000000000000000000000000000000000000000000000",
+      transactionBlock: tx,
+    });
+
+    if (result.results && result.results[0]?.returnValues) {
+      const values = result.results[0].returnValues;
+
+      // Helper function to decode byte array to number (little-endian)
+      const decodeBytesToNumber = (bytes: number[]): number => {
+        if (!bytes || bytes.length === 0) return 0;
+        let result = 0;
+        for (let i = 0; i < bytes.length; i++) {
+          result += bytes[i] * Math.pow(2, 8 * i);
+        }
+        return result;
+      };
+
+      // Helper function to decode byte array to BigInt (little-endian u64)
+      const decodeBytesToBigInt = (bytes: number[]): bigint => {
+        if (!bytes || bytes.length === 0) return BigInt(0);
+        let result = BigInt(0);
+        for (let i = 0; i < bytes.length; i++) {
+          result += BigInt(bytes[i]) << BigInt(8 * i);
+        }
+        return result;
+      };
+
+      return {
+        commonMinted: decodeBytesToNumber(values[0][0] as any),
+        queenMinted: decodeBytesToNumber(values[1][0] as any),
+        kingMinted: decodeBytesToNumber(values[2][0] as any),
+        goldenMinted: decodeBytesToNumber(values[3][0] as any),
+        totalShtBurned: decodeBytesToBigInt(values[4][0] as any),
+        shtBurnedToday: decodeBytesToBigInt(values[5][0] as any),
+        lastBurnResetDay: decodeBytesToNumber(values[6][0] as any),
+      };
+    }
+    return null;
+  } catch (error) {
+    console.error("Error fetching global stats:", error);
+    return null;
+  }
+}
+
+/**
+ * Get rarity distribution from global stats
+ * Returns: (common, queen, king, golden) counts
+ */
+export async function getRarityDistributionFromContract(
+  client: SuiClient
+): Promise<{
+  common: number;
+  queen: number;
+  king: number;
+  golden: number;
+} | null> {
+  try {
+    const tx = new Transaction();
+    tx.moveCall({
+      target: FUNCTIONS.GET_RARITY_DISTRIBUTION,
+      arguments: [tx.object(CONTRACTS.GLOBAL_STATS)],
+    });
+
+    const result = await client.devInspectTransactionBlock({
+      sender:
+        "0x0000000000000000000000000000000000000000000000000000000000000000",
+      transactionBlock: tx,
+    });
+
+    if (result.results && result.results[0]?.returnValues) {
+      const values = result.results[0].returnValues;
+
+      // Helper function to decode byte array to number (little-endian)
+      const decodeBytesToNumber = (bytes: number[]): number => {
+        if (!bytes || bytes.length === 0) return 0;
+        let result = 0;
+        for (let i = 0; i < bytes.length; i++) {
+          result += bytes[i] * Math.pow(2, 8 * i);
+        }
+        return result;
+      };
+
+      return {
+        common: decodeBytesToNumber(values[0][0] as any),
+        queen: decodeBytesToNumber(values[1][0] as any),
+        king: decodeBytesToNumber(values[2][0] as any),
+        golden: decodeBytesToNumber(values[3][0] as any),
+      };
+    }
+    return null;
+  } catch (error) {
+    console.error("Error fetching rarity distribution from contract:", error);
+    return null;
+  }
+}
+
+/**
+ * Per-user pack purchase statistics
+ */
+export interface UserPackStats {
+  lifetimeShtEarned: bigint;
+  totalHarvestAttempts: number;
+  successfulHarvests: number;
+  totalShtBurned: bigint;
+  packsBought: number;
+  shtEarnedToday: bigint;
+  lastActivityDay: number;
+}
+
+/**
+ * Check if user has pack stats
+ */
+export async function hasUserPackStats(
+  client: SuiClient,
+  userAddress: string
+): Promise<boolean> {
+  try {
+    const tx = new Transaction();
+    tx.moveCall({
+      target: FUNCTIONS.HAS_USER_PACK_STATS,
+      arguments: [
+        tx.object(CONTRACTS.USER_STATS_REGISTRY),
+        tx.pure.address(userAddress),
+      ],
+    });
+
+    const result = await client.devInspectTransactionBlock({
+      sender:
+        "0x0000000000000000000000000000000000000000000000000000000000000000",
+      transactionBlock: tx,
+    });
+
+    if (result.results && result.results[0]?.returnValues) {
+      const [hasStats] = result.results[0].returnValues;
+      return (hasStats[0] as any)[0] === 1;
+    }
+    return false;
+  } catch (error) {
+    console.error("Error checking user pack stats:", error);
+    return false;
+  }
+}
+
+/**
+ * Get user pack purchase statistics
+ */
+export async function getUserPackStats(
+  client: SuiClient,
+  userAddress: string
+): Promise<UserPackStats | null> {
+  try {
+    // First check if user has stats
+    const hasStats = await hasUserPackStats(client, userAddress);
+    if (!hasStats) {
+      return null;
+    }
+
+    const tx = new Transaction();
+    tx.moveCall({
+      target: FUNCTIONS.GET_USER_PACK_STATS,
+      arguments: [
+        tx.object(CONTRACTS.USER_STATS_REGISTRY),
+        tx.pure.address(userAddress),
+      ],
+    });
+
+    const result = await client.devInspectTransactionBlock({
+      sender:
+        "0x0000000000000000000000000000000000000000000000000000000000000000",
+      transactionBlock: tx,
+    });
+
+    if (result.results && result.results[0]?.returnValues) {
+      const values = result.results[0].returnValues;
+
+      // Helper function to decode byte array to number (little-endian)
+      const decodeBytesToNumber = (bytes: number[]): number => {
+        if (!bytes || bytes.length === 0) return 0;
+        let result = 0;
+        for (let i = 0; i < bytes.length; i++) {
+          result += bytes[i] * Math.pow(2, 8 * i);
+        }
+        return result;
+      };
+
+      // Helper function to decode byte array to BigInt (little-endian u64)
+      const decodeBytesToBigInt = (bytes: number[]): bigint => {
+        if (!bytes || bytes.length === 0) return BigInt(0);
+        let result = BigInt(0);
+        for (let i = 0; i < bytes.length; i++) {
+          result += BigInt(bytes[i]) << BigInt(8 * i);
+        }
+        return result;
+      };
+
+      return {
+        lifetimeShtEarned: decodeBytesToBigInt(values[0][0] as any),
+        totalHarvestAttempts: decodeBytesToNumber(values[1][0] as any),
+        successfulHarvests: decodeBytesToNumber(values[2][0] as any),
+        totalShtBurned: decodeBytesToBigInt(values[3][0] as any),
+        packsBought: decodeBytesToNumber(values[4][0] as any),
+        shtEarnedToday: decodeBytesToBigInt(values[5][0] as any),
+        lastActivityDay: decodeBytesToNumber(values[6][0] as any),
+      };
+    }
+    return null;
+  } catch (error) {
+    console.error("Error fetching user pack stats:", error);
+    return null;
+  }
+}
+
+/**
+ * Harvest statistics from nest contract
+ */
+export interface HarvestStats {
+  totalShtHarvested: bigint;
+  totalHarvestAttempts: number;
+  totalSuccessfulHarvests: number;
+  activeDucksStaked: number;
+  shtHarvestedToday: bigint;
+  lastHarvestResetDay: number;
+}
+
+/**
+ * Get global harvest statistics from nest contract
+ */
+export async function getHarvestStats(
+  client: SuiClient
+): Promise<HarvestStats | null> {
+  try {
+    const tx = new Transaction();
+    tx.moveCall({
+      target: FUNCTIONS.GET_HARVEST_STATS,
+      arguments: [tx.object(CONTRACTS.HARVEST_STATS)],
+    });
+
+    const result = await client.devInspectTransactionBlock({
+      sender:
+        "0x0000000000000000000000000000000000000000000000000000000000000000",
+      transactionBlock: tx,
+    });
+
+    if (result.results && result.results[0]?.returnValues) {
+      const values = result.results[0].returnValues;
+
+      // Helper function to decode byte array to number (little-endian)
+      const decodeBytesToNumber = (bytes: number[]): number => {
+        if (!bytes || bytes.length === 0) return 0;
+        let result = 0;
+        for (let i = 0; i < bytes.length; i++) {
+          result += bytes[i] * Math.pow(2, 8 * i);
+        }
+        return result;
+      };
+
+      // Helper function to decode byte array to BigInt (little-endian u64)
+      const decodeBytesToBigInt = (bytes: number[]): bigint => {
+        if (!bytes || bytes.length === 0) return BigInt(0);
+        let result = BigInt(0);
+        for (let i = 0; i < bytes.length; i++) {
+          result += BigInt(bytes[i]) << BigInt(8 * i);
+        }
+        return result;
+      };
+
+      return {
+        totalShtHarvested: decodeBytesToBigInt(values[0][0] as any),
+        totalHarvestAttempts: decodeBytesToNumber(values[1][0] as any),
+        totalSuccessfulHarvests: decodeBytesToNumber(values[2][0] as any),
+        activeDucksStaked: decodeBytesToNumber(values[3][0] as any),
+        shtHarvestedToday: decodeBytesToBigInt(values[4][0] as any),
+        lastHarvestResetDay: decodeBytesToNumber(values[5][0] as any),
+      };
+    }
+    return null;
+  } catch (error) {
+    console.error("Error fetching harvest stats:", error);
+    return null;
+  }
+}
+
+/**
+ * Per-user harvest statistics
+ */
+export interface UserHarvestStats {
+  lifetimeShtEarned: bigint;
+  totalHarvestAttempts: number;
+  successfulHarvests: number;
+  currentDucksStaked: number;
+  shtEarnedToday: bigint;
+  lastActivityDay: number;
+}
+
+/**
+ * Check if user has harvest stats
+ */
+export async function hasUserHarvestStats(
+  client: SuiClient,
+  userAddress: string
+): Promise<boolean> {
+  try {
+    const tx = new Transaction();
+    tx.moveCall({
+      target: FUNCTIONS.HAS_USER_HARVEST_STATS,
+      arguments: [
+        tx.object(CONTRACTS.HARVEST_STATS),
+        tx.pure.address(userAddress),
+      ],
+    });
+
+    const result = await client.devInspectTransactionBlock({
+      sender:
+        "0x0000000000000000000000000000000000000000000000000000000000000000",
+      transactionBlock: tx,
+    });
+
+    if (result.results && result.results[0]?.returnValues) {
+      const [hasStats] = result.results[0].returnValues;
+      return (hasStats[0] as any)[0] === 1;
+    }
+    return false;
+  } catch (error) {
+    console.error("Error checking user harvest stats:", error);
+    return false;
+  }
+}
+
+/**
+ * Get user harvest statistics
+ */
+export async function getUserHarvestStats(
+  client: SuiClient,
+  userAddress: string
+): Promise<UserHarvestStats | null> {
+  try {
+    // First check if user has stats
+    const hasStats = await hasUserHarvestStats(client, userAddress);
+    if (!hasStats) {
+      return null;
+    }
+
+    const tx = new Transaction();
+    tx.moveCall({
+      target: FUNCTIONS.GET_USER_HARVEST_STATS,
+      arguments: [
+        tx.object(CONTRACTS.HARVEST_STATS),
+        tx.pure.address(userAddress),
+      ],
+    });
+
+    const result = await client.devInspectTransactionBlock({
+      sender:
+        "0x0000000000000000000000000000000000000000000000000000000000000000",
+      transactionBlock: tx,
+    });
+
+    if (result.results && result.results[0]?.returnValues) {
+      const values = result.results[0].returnValues;
+
+      // Helper function to decode byte array to number (little-endian)
+      const decodeBytesToNumber = (bytes: number[]): number => {
+        if (!bytes || bytes.length === 0) return 0;
+        let result = 0;
+        for (let i = 0; i < bytes.length; i++) {
+          result += bytes[i] * Math.pow(2, 8 * i);
+        }
+        return result;
+      };
+
+      // Helper function to decode byte array to BigInt (little-endian u64)
+      const decodeBytesToBigInt = (bytes: number[]): bigint => {
+        if (!bytes || bytes.length === 0) return BigInt(0);
+        let result = BigInt(0);
+        for (let i = 0; i < bytes.length; i++) {
+          result += BigInt(bytes[i]) << BigInt(8 * i);
+        }
+        return result;
+      };
+
+      return {
+        lifetimeShtEarned: decodeBytesToBigInt(values[0][0] as any),
+        totalHarvestAttempts: decodeBytesToNumber(values[1][0] as any),
+        successfulHarvests: decodeBytesToNumber(values[2][0] as any),
+        currentDucksStaked: decodeBytesToNumber(values[3][0] as any),
+        shtEarnedToday: decodeBytesToBigInt(values[4][0] as any),
+        lastActivityDay: decodeBytesToNumber(values[5][0] as any),
+      };
+    }
+    return null;
+  } catch (error) {
+    console.error("Error fetching user harvest stats:", error);
+    return null;
+  }
+}
+
+/**
+ * Leaderboard entry from nest contract
+ */
+export interface LeaderboardEntry {
+  user: string;
+  totalHarvested: bigint;
+}
+
+/**
+ * Get leaderboard entries (top 10)
+ */
+export async function getLeaderboard(
+  client: SuiClient
+): Promise<LeaderboardEntry[]> {
+  try {
+    const tx = new Transaction();
+    tx.moveCall({
+      target: FUNCTIONS.GET_LEADERBOARD,
+      arguments: [tx.object(CONTRACTS.HARVEST_STATS)],
+    });
+
+    const result = await client.devInspectTransactionBlock({
+      sender:
+        "0x0000000000000000000000000000000000000000000000000000000000000000",
+      transactionBlock: tx,
+    });
+
+    if (result.results && result.results[0]?.returnValues) {
+      // The leaderboard is returned as a vector of (address, u64) tuples
+      // We need to parse the BCS-encoded vector
+      const leaderboardData = result.results[0].returnValues[0][0] as any;
+
+      // Parse the vector of LeaderboardEntry structs
+      // For simplicity, we'll read the HarvestStats object directly instead
+      const harvestStatsObj = await client.getObject({
+        id: CONTRACTS.HARVEST_STATS,
+        options: { showContent: true },
+      });
+
+      if (
+        harvestStatsObj.data?.content &&
+        "fields" in harvestStatsObj.data.content
+      ) {
+        const fields = harvestStatsObj.data.content.fields as any;
+        const leaderboardEntries = fields.leaderboard || [];
+
+        return leaderboardEntries.map((entry: any) => {
+          const entryFields = entry.fields || entry;
+          return {
+            user: entryFields.user,
+            totalHarvested: BigInt(entryFields.total_harvested || 0),
+          };
+        });
+      }
+    }
+    return [];
+  } catch (error) {
+    console.error("Error fetching leaderboard:", error);
+    return [];
+  }
+}
+
+/**
+ * Get leaderboard length
+ */
+export async function getLeaderboardLength(client: SuiClient): Promise<number> {
+  try {
+    const tx = new Transaction();
+    tx.moveCall({
+      target: FUNCTIONS.GET_LEADERBOARD_LENGTH,
+      arguments: [tx.object(CONTRACTS.HARVEST_STATS)],
+    });
+
+    const result = await client.devInspectTransactionBlock({
+      sender:
+        "0x0000000000000000000000000000000000000000000000000000000000000000",
+      transactionBlock: tx,
+    });
+
+    if (result.results && result.results[0]?.returnValues) {
+      const [length] = result.results[0].returnValues;
+
+      // Helper function to decode byte array to number (little-endian)
+      const decodeBytesToNumber = (bytes: number[]): number => {
+        if (!bytes || bytes.length === 0) return 0;
+        let result = 0;
+        for (let i = 0; i < bytes.length; i++) {
+          result += bytes[i] * Math.pow(2, 8 * i);
+        }
+        return result;
+      };
+
+      return decodeBytesToNumber(length[0] as any);
+    }
+    return 0;
+  } catch (error) {
+    console.error("Error fetching leaderboard length:", error);
+    return 0;
+  }
+}
+
+/**
+ * Combined rewards stats for the Rewards page
+ */
+export interface RewardsPageStats {
+  // Global Stats
+  globalStats: GlobalStats | null;
+  harvestStats: HarvestStats | null;
+  rarityDistribution: {
+    common: number;
+    queen: number;
+    king: number;
+    golden: number;
+  } | null;
+  leaderboard: LeaderboardEntry[];
+
+  // User Stats
+  userPackStats: UserPackStats | null;
+  userHarvestStats: UserHarvestStats | null;
+}
+
+/**
+ * Fetch all rewards page stats in one call (for efficiency)
+ */
+export async function getRewardsPageStats(
+  client: SuiClient,
+  userAddress?: string
+): Promise<RewardsPageStats> {
+  const results = await Promise.all([
+    getGlobalStats(client),
+    getHarvestStats(client),
+    getRarityDistributionFromContract(client),
+    getLeaderboard(client),
+    userAddress ? getUserPackStats(client, userAddress) : Promise.resolve(null),
+    userAddress
+      ? getUserHarvestStats(client, userAddress)
+      : Promise.resolve(null),
+  ]);
+
+  return {
+    globalStats: results[0],
+    harvestStats: results[1],
+    rarityDistribution: results[2],
+    leaderboard: results[3],
+    userPackStats: results[4],
+    userHarvestStats: results[5],
+  };
+}
+
+/**
+ * COOLDOWN SYSTEM QUERIES (NEW)
+ * These queries support the new cooldown-based batch system
+ */
+
+/**
+ * Cooldown status interface
+ */
+export interface CooldownStatus {
+  inCooldown: boolean;
+  timeRemaining: number; // milliseconds until cooldown ends (0 if not in cooldown)
+  packsRemaining: number; // current packs available
+}
+
+/**
+ * Get comprehensive cooldown status
+ * Returns: (inCooldown: bool, timeRemaining: u64, packsRemaining: u64)
+ */
+export async function getCooldownStatus(
+  client: SuiClient
+): Promise<CooldownStatus | null> {
+  try {
+    const tx = new Transaction();
+    tx.moveCall({
+      target: `${CONTRACTS.PACKAGE_ID}::duck_nft::get_cooldown_status`,
+      arguments: [
+        tx.object(CONTRACTS.PACK_SUPPLY),
+        tx.object("0x6"), // Clock object
+      ],
+    });
+
+    const result = await client.devInspectTransactionBlock({
+      sender:
+        "0x0000000000000000000000000000000000000000000000000000000000000000",
+      transactionBlock: tx,
+    });
+
+    if (result.results && result.results[0]?.returnValues) {
+      const [inCooldown, timeRemaining, packsRemaining] =
+        result.results[0].returnValues;
+
+      // Helper function to decode byte array to number
+      const decodeBytesToNumber = (bytes: number[]): number => {
+        if (!bytes || bytes.length === 0) return 0;
+        let result = 0;
+        for (let i = 0; i < bytes.length; i++) {
+          result += bytes[i] * Math.pow(2, 8 * i);
+        }
+        return result;
+      };
+
+      return {
+        inCooldown: (inCooldown[0] as any)[0] === 1,
+        timeRemaining: decodeBytesToNumber(timeRemaining[0] as any),
+        packsRemaining: decodeBytesToNumber(packsRemaining[0] as any),
+      };
+    }
+    return null;
+  } catch (error) {
+    console.error("Error fetching cooldown status:", error);
+    return null;
+  }
+}
+
+/**
+ * Simple check if currently in cooldown period
+ * Returns: boolean
+ */
+export async function isInCooldown(client: SuiClient): Promise<boolean> {
+  try {
+    const tx = new Transaction();
+    tx.moveCall({
+      target: `${CONTRACTS.PACKAGE_ID}::duck_nft::is_in_cooldown`,
+      arguments: [tx.object(CONTRACTS.PACK_SUPPLY)],
+    });
+
+    const result = await client.devInspectTransactionBlock({
+      sender:
+        "0x0000000000000000000000000000000000000000000000000000000000000000",
+      transactionBlock: tx,
+    });
+
+    if (result.results && result.results[0]?.returnValues) {
+      const [inCooldown] = result.results[0].returnValues;
+      // Boolean is returned as a single byte: 1 = true, 0 = false
+      return (inCooldown[0] as any)[0] === 1;
+    }
+    return false;
+  } catch (error) {
+    console.error("Error checking cooldown status:", error);
+    return false;
+  }
+}
+
+/**
+ * Get batch display information (for frontend UI during cooldown)
+ * Returns: { currentBatch, displayBatch, previousBatchCompleted }
+ */
+export async function getBatchDisplayInfo(client: SuiClient): Promise<{
+  currentBatch: number;
+  displayBatch: number;
+  previousBatchCompleted: boolean;
+} | null> {
+  try {
+    const tx = new Transaction();
+    tx.moveCall({
+      target: `${CONTRACTS.PACKAGE_ID}::duck_nft::get_batch_display_info`,
+      arguments: [tx.object(CONTRACTS.PACK_SUPPLY)],
+    });
+
+    const result = await client.devInspectTransactionBlock({
+      sender:
+        "0x0000000000000000000000000000000000000000000000000000000000000000",
+      transactionBlock: tx,
+    });
+
+    if (result.results && result.results[0]?.returnValues) {
+      const [currentBatch, displayBatch, previousBatchCompleted] =
+        result.results[0].returnValues;
+
+      // Helper function to decode byte array to number
+      const decodeBytesToNumber = (bytes: number[]): number => {
+        if (!bytes || bytes.length === 0) return 0;
+        let result = 0;
+        for (let i = 0; i < bytes.length; i++) {
+          result += bytes[i] * Math.pow(2, 8 * i);
+        }
+        return result;
+      };
+
+      return {
+        currentBatch: decodeBytesToNumber(currentBatch[0] as any),
+        displayBatch: decodeBytesToNumber(displayBatch[0] as any),
+        previousBatchCompleted: (previousBatchCompleted[0] as any)[0] === 1,
+      };
+    }
+    return null;
+  } catch (error) {
+    console.error("Error fetching batch display info:", error);
     return null;
   }
 }

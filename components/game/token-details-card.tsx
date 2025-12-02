@@ -21,14 +21,20 @@ const TokenDetailsCard = ({ sht, sui }: TokenDetails) => {
             width={16}
             unoptimized
           />
-          <h6 className={cn(jersey.className, "ty-h6 text-accent-01")}>
+          <h6
+            className={cn(jersey.className, "ty-title md:ty-h6 text-accent-01")}
+          >
             {sht}
           </h6>
         </div>
       )}
 
       {sht > 1 && sui && (
-        <h6 className={cn(jersey.className, "ty-h6 text-accent-01")}>+</h6>
+        <h6
+          className={cn(jersey.className, "ty-title md:ty-h6 text-accent-01")}
+        >
+          +
+        </h6>
       )}
 
       {sui && (
@@ -40,7 +46,9 @@ const TokenDetailsCard = ({ sht, sui }: TokenDetails) => {
             width={16}
             unoptimized
           />
-          <h6 className={cn(jersey.className, "ty-h6 text-accent-01")}>
+          <h6
+            className={cn(jersey.className, "ty-title md:ty-h6 text-accent-01")}
+          >
             {sui}
           </h6>
         </div>

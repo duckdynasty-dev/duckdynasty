@@ -5,17 +5,21 @@ import Image from "next/image";
 import { cn } from "@/lib/utils";
 import { jersey } from "@/public/fonts";
 import { ConnectButton, useCurrentAccount } from "@mysten/dapp-kit";
+import useSounds from "@/hooks/useSounds";
 
 const ConnectWallet = () => {
   const account = useCurrentAccount();
 
   const isConnected = !!account;
+  const { hover, btnClick } = useSounds();
 
   return (
     <div className="flex items-center justify-start">
       {!isConnected ? (
         // ---------- CONNECT BUTTON ----------
         <ConnectButton
+          onMouseEnter={hover}
+          onMouseDown={btnClick}
           className="!p-0 !bg-transparent !border-0 !shadow-none"
           connectText={
             <div className="relative flex justify-center items-center hover:opacity-80 ease-out duration-300">

@@ -13,21 +13,24 @@ const NoWallet = () => {
           height={512}
           width={512}
           unoptimized
+          className="w-full max-w-[300px] md:max-w-[512px]"
         />
         <div className="flex flex-col justify-center items-center -mt-[4rem]">
           <PixelTitle
             text={"Feathered Access Pending"}
-            className={"ty-h1 text-accent-01 leading-none"}
+            className={"ty-h4 md:ty-h1 text-accent-01 leading-none text-center"}
             color={"#1b1d28"}
           />
           <PixelTitle
             text={"Silence here—add your wallet to quack on."}
-            className={"text-accent-01 ty-h5 leading-none"}
+            className={"text-accent-01 ty-h6 md:ty-h5 leading-none text-center"}
             color={"#1b1d28"}
           />
           <PixelTitle
             text={"Silence here—add your wallet to quack on."}
-            className={"text-accent-01 ty-h5 leading-none opacity-0"}
+            className={
+              "text-accent-01 ty-h5 leading-none opacity-0 text-center"
+            }
             color={"#1b1d28"}
           />
 

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 import React, { useState } from "react";
 import Image from "next/image";
@@ -5,8 +6,11 @@ import { cn } from "@/lib/utils";
 import { jersey } from "@/public/fonts";
 import HowItWorks from "./how-it-works";
 import SampleScenario from "./sample-scenario";
+interface IReferral {
+  setReferral: any;
+}
 
-const ReferralSection = () => {
+const ReferralSection = ({ setReferral }: IReferral) => {
   const [tab, setTab] = useState(1);
 
   const selection = [
@@ -21,8 +25,8 @@ const ReferralSection = () => {
   ];
 
   return (
-    <>
-      <div className="flex justify-center items-center bg-[url('/assets/game/background/bg-referral.png')] bg-center bg-no-repeat bg-cover min-h-[612px] relative">
+    <main className="z-[999999999] fixed top-0 left-0 w-full h-full overflow-y-auto bg-dark">
+      <div className="flex justify-center items-center bg-[url('/assets/game/background/bg-referral.png')] bg-center bg-no-repeat bg-cover min-h-[255px] lg:min-h-[612px] relative">
         <Image
           src={"/assets/game/referral/referral.png"}
           alt={"disclaimer"}
@@ -32,9 +36,14 @@ const ReferralSection = () => {
         />
       </div>
 
-      <div className="flex justify-center items-center">
+      <div className="flex justify-center items-center bg-dark">
         <div className="flex flex-col justify-center items-center gap-4 p-16 w-full max-w-[1200px]">
-          <p className={cn(jersey.className, "ty-h5 text-center")}>
+          <p
+            className={cn(
+              jersey.className,
+              "ty-descriptions lg:ty-h5 text-center"
+            )}
+          >
             <span className="text-accent-01/[0.72]">The </span>
             <span className="text-accent-01">
               Duck Dynasty Referral System{" "}
@@ -63,7 +72,7 @@ const ReferralSection = () => {
                     key={index}
                     className={cn(
                       jersey.className,
-                      "text-blue-03 ty-h5",
+                      "text-blue-03 ty-descriptions lg:ty-h5",
                       `${tab === data.tab ? "opacity-100" : "opacity-50"}`
                     )}
                   >
@@ -78,7 +87,17 @@ const ReferralSection = () => {
             {tab === 2 && <SampleScenario />}
           </div>
 
-          <button className="hover:opacity-50 ease-out duration-200">
+          <button
+            onClick={() => {
+              if (tab === 1) {
+                setTab(2);
+              }
+              if (tab === 2) {
+                setReferral(false);
+              }
+            }}
+            className="hover:opacity-50 ease-out duration-200"
+          >
             <Image
               src={"/assets/game/referral/continue.png"}
               alt={"continue"}
@@ -88,7 +107,7 @@ const ReferralSection = () => {
           </button>
         </div>
       </div>
-    </>
+    </main>
   );
 };
 

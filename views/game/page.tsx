@@ -5,27 +5,21 @@ import React, { useEffect, useState } from "react";
 import Image from "next/image";
 import StatsCard from "@/components/stats-card";
 import PixelTitle from "@/components/pixel-title";
-import { useCurrentAccount } from "@mysten/dapp-kit";
-import dynamic from "next/dynamic";
+// import { useCurrentAccount } from "@mysten/dapp-kit";
+// import dynamic from "next/dynamic";
 import {
   useTotalDucksMinted,
   useUserReferrer,
 } from "@/lib/hooks/useContractQuery";
 import ReferralSection from "./egg-market/referral-section";
 
-const NoWallet = dynamic(() => import("@/components/game/no-wallet"), {
-  loading: () => <p>Loading...</p>,
-});
-
 const GameSection = () => {
   const [hovered, setHovered] = useState<number | null>(null);
 
-  const account = useCurrentAccount();
   const { data: totalMinted } = useTotalDucksMinted();
   const { data: currentReferrer } = useUserReferrer();
   const hasReferrerSet =
     currentReferrer !== null && currentReferrer !== undefined;
-  const isConnected = !!account;
 
   const egg_market_stats = [
     { value: totalMinted, name: "Minted NFTs" },
@@ -45,14 +39,19 @@ const GameSection = () => {
     { value: 0, name: "Circulating $SHTs" },
   ];
 
-  useEffect(() => {
-    window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
-  }, [isConnected]);
+  useEffect(
+    () => {
+      window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
+    },
+    [
+      // isConnected
+    ]
+  );
 
-  if (!isConnected) return <NoWallet />;
+  // if (!isConnected) return <NoWallet />;
 
   return (
-    <div className="bg-[#1b1d28] min-h-[100dvh] flex justify-center items-center relative">
+    <div className="bg-[#1b1d28] min-h-[100dvh] hidden lg:flex justify-center items-center relative">
       {!hasReferrerSet && <ReferralSection />}
 
       <div

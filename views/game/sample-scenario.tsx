@@ -4,7 +4,12 @@ import React from "react";
 
 const SampleScenario = () => {
   return (
-    <ol className={cn(jersey.className, "pl-6 text-accent-01 ty-h5")}>
+    <ol
+      className={cn(
+        jersey.className,
+        "pl-6 text-accent-01 ty-descriptions lg:ty-h5"
+      )}
+    >
       <li>
         <span>A player hatch a Golden Egg Pack for 25,000 SHT:</span>
         <ul className="list-disc pl-6 ">

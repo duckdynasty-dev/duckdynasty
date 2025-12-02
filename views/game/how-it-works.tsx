@@ -5,7 +5,10 @@ import React from "react";
 const HowItWorks = () => {
   return (
     <ol
-      className={cn(jersey.className, "list-decimal pl-6 text-accent-01 ty-h5")}
+      className={cn(
+        jersey.className,
+        "list-decimal pl-6 text-accent-01 ty-descriptions lg:ty-h5"
+      )}
     >
       <li>
         <span>Provide a Referrer Wallet (Optional)</span>

@@ -9,10 +9,13 @@ import {
   useCurrentAccount,
   useDisconnectWallet,
 } from "@mysten/dapp-kit";
+import useSounds from "@/hooks/useSounds";
 
 const ConnectWallet = () => {
   const account = useCurrentAccount();
   const { mutate: disconnect } = useDisconnectWallet(); // ✅ Proper disconnect hook
+
+  const { hover, btnClick } = useSounds();
 
   const isConnected = !!account;
 
@@ -21,6 +24,8 @@ const ConnectWallet = () => {
       {!isConnected ? (
         // ---------- CONNECT BUTTON ----------
         <ConnectButton
+          onMouseEnter={hover}
+          onMouseDown={btnClick}
           className="!p-0 !bg-transparent !border-0 !shadow-none"
           connectText={
             <div className="relative flex justify-center items-center hover:opacity-80 ease-out duration-300">
@@ -58,6 +63,8 @@ const ConnectWallet = () => {
       ) : (
         // ---------- DISCONNECT BUTTON ----------
         <button
+          onMouseEnter={hover}
+          onMouseDown={btnClick}
           onClick={() => disconnect()}
           className="relative flex justify-center items-center hover:opacity-80 ease-out duration-300"
         >

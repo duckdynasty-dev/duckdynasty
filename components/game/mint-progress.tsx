@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
 import { cn } from "@/lib/utils";
@@ -5,8 +6,8 @@ import { jersey } from "@/public/fonts";
 import React from "react";
 
 type Props = {
-  current: number;
-  total: number;
+  current: any;
+  total: any;
   label?: string;
   className?: string;
   timeLeft?: string;
@@ -53,13 +54,17 @@ export default function MintProgress({
             <span className="text-[#FFFBF9]">{timeLeft}</span>
           </span>
         </div>
-        <div className="absolute right-0 top-0 z-[99] flex items-baseline justify-between pr-2">
-          <span className={cn(jersey.className, "ty-h6 ")}>
-            <span className="text-[#FFFBF9]">{current}</span>
-            <span className="mx-1 text-[#9CA3AF]">/</span>
-            <span className="text-[#9CA3AF]">{total}</span>
-          </span>
-        </div>
+        {current || total ? (
+          <div className="absolute right-0 top-0 z-[99] flex items-baseline justify-between pr-2">
+            <span className={cn(jersey.className, "ty-h6 ")}>
+              <span className="text-[#FFFBF9]">{current}</span>
+              <span className="mx-1 text-[#9CA3AF]">/</span>
+              <span className="text-[#9CA3AF]">{total}</span>
+            </span>
+          </div>
+        ) : (
+          ""
+        )}
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 "use client";
 
+import useSounds from "@/hooks/useSounds";
 import { usePayNow } from "@/lib/store/pay-now";
 import { cn } from "@/lib/utils";
 import Image from "next/image";
@@ -48,6 +49,7 @@ export default function AnimatedWebP({
     const sep = animSrc.includes("?") ? "&" : "?";
     return `${animSrc}${sep}v=${buster}`;
   }, [isPlaying, animSrc, restartOnPlay, stableBuster]);
+  const { hatchSfx } = useSounds();
 
   // Click can only start once; subsequent clicks are ignored while playing
   const onClick = () => {
@@ -66,6 +68,7 @@ export default function AnimatedWebP({
   return (
     <button
       type="button"
+      onMouseDown={hatchSfx}
       aria-pressed={isPlaying}
       aria-label={label}
       onClick={onClick}

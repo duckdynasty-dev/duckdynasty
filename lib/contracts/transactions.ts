@@ -8,7 +8,7 @@ import {
 
 // Sui standard types
 const SUI_CLOCK_OBJECT_ID = "0x6";
-const SUI_RANDOM_OBJECT_ID = "0x8";
+// Note: Random object (0x8) should be accessed via tx.object.random() method
 
 /**
  * KIOSK FUNCTIONS (TradePort Compatibility)
@@ -45,6 +45,122 @@ export function createKioskTransaction(senderAddress: string): Transaction {
  * USER PACK HATCHING FUNCTIONS
  */
 
+/**
+ * GENESIS BATCH HATCHING FUNCTIONS (SUI-ONLY, NO SHT REQUIRED)
+ */
+
+export function createHatchGenesisBasicEggTransaction(
+  userKioskId: string,
+  userKioskCapId: string,
+  suiAmount: bigint,
+  quantity: number = 1
+): Transaction {
+  const tx = new Transaction();
+
+  // Calculate total SUI cost for quantity
+  const totalSuiAmount = suiAmount * BigInt(quantity);
+
+  // Split SUI coin for pack payment (dynamic amount based on genesis pricing)
+  const [suiPayment] = tx.splitCoins(tx.gas, [tx.pure.u64(totalSuiAmount)]);
+
+  tx.moveCall({
+    target: FUNCTIONS.HATCH_GENESIS_BASIC_EGG,
+    arguments: [
+      tx.object(CONTRACTS.HATCH_CAP),
+      tx.object(CONTRACTS.PACK_SUPPLY),
+      tx.object(CONTRACTS.PER_TYPE_SUPPLY),
+      tx.object(CONTRACTS.WHITELIST),
+      tx.object(CONTRACTS.TREASURY_CONFIG),
+      tx.object(CONTRACTS.GLOBAL_STATS),
+      tx.object(userKioskId),
+      tx.object(userKioskCapId),
+      tx.object(CONTRACTS.TRANSFER_POLICY),
+      suiPayment,
+      tx.pure.u64(quantity),
+      tx.object.random(),
+      tx.object(SUI_CLOCK_OBJECT_ID),
+    ],
+  });
+
+  return tx;
+}
+
+export function createHatchGenesisRareEggTransaction(
+  userKioskId: string,
+  userKioskCapId: string,
+  suiAmount: bigint,
+  quantity: number = 1
+): Transaction {
+  const tx = new Transaction();
+
+  // Calculate total SUI cost for quantity
+  const totalSuiAmount = suiAmount * BigInt(quantity);
+
+  // Split SUI coin for pack payment (dynamic amount based on genesis pricing)
+  const [suiPayment] = tx.splitCoins(tx.gas, [tx.pure.u64(totalSuiAmount)]);
+
+  tx.moveCall({
+    target: FUNCTIONS.HATCH_GENESIS_RARE_EGG,
+    arguments: [
+      tx.object(CONTRACTS.HATCH_CAP),
+      tx.object(CONTRACTS.PACK_SUPPLY),
+      tx.object(CONTRACTS.PER_TYPE_SUPPLY),
+      tx.object(CONTRACTS.WHITELIST),
+      tx.object(CONTRACTS.TREASURY_CONFIG),
+      tx.object(CONTRACTS.GLOBAL_STATS),
+      tx.object(userKioskId),
+      tx.object(userKioskCapId),
+      tx.object(CONTRACTS.TRANSFER_POLICY),
+      suiPayment,
+      tx.pure.u64(quantity),
+      tx.object.random(),
+      tx.object(SUI_CLOCK_OBJECT_ID),
+    ],
+  });
+
+  return tx;
+}
+
+export function createHatchGenesisGoldenEggTransaction(
+  userKioskId: string,
+  userKioskCapId: string,
+  suiAmount: bigint,
+  quantity: number = 1
+): Transaction {
+  const tx = new Transaction();
+
+  // Calculate total SUI cost for quantity
+  const totalSuiAmount = suiAmount * BigInt(quantity);
+
+  // Split SUI coin for pack payment (dynamic amount based on genesis pricing)
+  const [suiPayment] = tx.splitCoins(tx.gas, [tx.pure.u64(totalSuiAmount)]);
+
+  tx.moveCall({
+    target: FUNCTIONS.HATCH_GENESIS_GOLDEN_EGG,
+    arguments: [
+      tx.object(CONTRACTS.HATCH_CAP),
+      tx.object(CONTRACTS.PACK_SUPPLY),
+      tx.object(CONTRACTS.PER_TYPE_SUPPLY),
+      tx.object(CONTRACTS.WHITELIST),
+      tx.object(CONTRACTS.TREASURY_CONFIG),
+      tx.object(CONTRACTS.GLOBAL_STATS),
+      tx.object(userKioskId),
+      tx.object(userKioskCapId),
+      tx.object(CONTRACTS.TRANSFER_POLICY),
+      suiPayment,
+      tx.pure.u64(quantity),
+      tx.object.random(),
+      tx.object(SUI_CLOCK_OBJECT_ID),
+    ],
+  });
+
+  return tx;
+}
+
+/**
+ * REGULAR HATCHING FUNCTIONS (SHT + SUI REQUIRED, ONLY AFTER GENESIS)
+ */
+
 export function createHatchBasicEggTransaction(
   userKioskId: string,
   userKioskCapId: string,
@@ -55,27 +171,32 @@ export function createHatchBasicEggTransaction(
 ): Transaction {
   const tx = new Transaction();
 
+  // Calculate total SUI cost for quantity
+  const totalSuiAmount = suiAmount * BigInt(quantity);
+
   // Split SUI coin for pack payment (dynamic amount based on current price)
   // We split from the gas coin to create a separate coin for payment
-  const [suiPayment] = tx.splitCoins(tx.gas, [tx.pure.u64(suiAmount)]);
+  const [suiPayment] = tx.splitCoins(tx.gas, [tx.pure.u64(totalSuiAmount)]);
 
   tx.moveCall({
     target: FUNCTIONS.HATCH_BASIC_EGG,
     arguments: [
       tx.object(CONTRACTS.HATCH_CAP),
       tx.object(CONTRACTS.PACK_SUPPLY),
-      tx.object(CONTRACTS.WHITELIST), // Added for launch event
-      tx.object(CONTRACTS.LIQUIDITY_VAULT),
-      tx.object(CONTRACTS.TREASURY_CONFIG), // Added for referral system
-      tx.object(CONTRACTS.REFERRAL_REGISTRY), // On-chain referral registry
+      tx.object(CONTRACTS.PER_TYPE_SUPPLY),
+      tx.object(CONTRACTS.WHITELIST),
+      tx.object(CONTRACTS.TREASURY_CONFIG),
+      tx.object(CONTRACTS.REFERRAL_REGISTRY),
+      tx.object(CONTRACTS.GLOBAL_STATS),
+      tx.object(CONTRACTS.USER_STATS_REGISTRY),
       tx.object(CONTRACTS.SHARED_TREASURY),
-      tx.object(userKioskId), // User's kiosk (shared object)
-      tx.object(userKioskCapId), // User's kiosk ownership cap
-      tx.object(CONTRACTS.TRANSFER_POLICY), // TransferPolicy for NFT
+      tx.object(userKioskId),
+      tx.object(userKioskCapId),
+      tx.object(CONTRACTS.TRANSFER_POLICY),
       tx.object(shtCoinId),
-      suiPayment, // Use the split coin for payment
-      tx.pure.u64(quantity), // Pack quantity
-      tx.object(SUI_RANDOM_OBJECT_ID),
+      suiPayment,
+      tx.pure.u64(quantity),
+      tx.object.random(),
       tx.object(SUI_CLOCK_OBJECT_ID),
     ],
   });
@@ -93,26 +214,31 @@ export function createHatchRareEggTransaction(
 ): Transaction {
   const tx = new Transaction();
 
+  // Calculate total SUI cost for quantity
+  const totalSuiAmount = suiAmount * BigInt(quantity);
+
   // Split SUI coin for pack payment (dynamic amount based on current price)
-  const [suiPayment] = tx.splitCoins(tx.gas, [tx.pure.u64(suiAmount)]);
+  const [suiPayment] = tx.splitCoins(tx.gas, [tx.pure.u64(totalSuiAmount)]);
 
   tx.moveCall({
     target: FUNCTIONS.HATCH_RARE_EGG,
     arguments: [
       tx.object(CONTRACTS.HATCH_CAP),
       tx.object(CONTRACTS.PACK_SUPPLY),
-      tx.object(CONTRACTS.WHITELIST), // Added for launch event
-      tx.object(CONTRACTS.LIQUIDITY_VAULT),
-      tx.object(CONTRACTS.TREASURY_CONFIG), // Added for referral system
-      tx.object(CONTRACTS.REFERRAL_REGISTRY), // On-chain referral registry
+      tx.object(CONTRACTS.PER_TYPE_SUPPLY),
+      tx.object(CONTRACTS.WHITELIST),
+      tx.object(CONTRACTS.TREASURY_CONFIG),
+      tx.object(CONTRACTS.REFERRAL_REGISTRY),
+      tx.object(CONTRACTS.GLOBAL_STATS),
+      tx.object(CONTRACTS.USER_STATS_REGISTRY),
       tx.object(CONTRACTS.SHARED_TREASURY),
-      tx.object(userKioskId), // User's kiosk (shared object)
-      tx.object(userKioskCapId), // User's kiosk ownership cap
-      tx.object(CONTRACTS.TRANSFER_POLICY), // TransferPolicy for NFT
+      tx.object(userKioskId),
+      tx.object(userKioskCapId),
+      tx.object(CONTRACTS.TRANSFER_POLICY),
       tx.object(shtCoinId),
       suiPayment,
-      tx.pure.u64(quantity), // Pack quantity
-      tx.object(SUI_RANDOM_OBJECT_ID),
+      tx.pure.u64(quantity),
+      tx.object.random(),
       tx.object(SUI_CLOCK_OBJECT_ID),
     ],
   });
@@ -130,26 +256,31 @@ export function createHatchGoldenEggTransaction(
 ): Transaction {
   const tx = new Transaction();
 
+  // Calculate total SUI cost for quantity
+  const totalSuiAmount = suiAmount * BigInt(quantity);
+
   // Split SUI coin for pack payment (dynamic amount based on current price)
-  const [suiPayment] = tx.splitCoins(tx.gas, [tx.pure.u64(suiAmount)]);
+  const [suiPayment] = tx.splitCoins(tx.gas, [tx.pure.u64(totalSuiAmount)]);
 
   tx.moveCall({
     target: FUNCTIONS.HATCH_GOLDEN_EGG,
     arguments: [
       tx.object(CONTRACTS.HATCH_CAP),
       tx.object(CONTRACTS.PACK_SUPPLY),
-      tx.object(CONTRACTS.WHITELIST), // Added for launch event
-      tx.object(CONTRACTS.LIQUIDITY_VAULT),
-      tx.object(CONTRACTS.TREASURY_CONFIG), // Added for referral system
-      tx.object(CONTRACTS.REFERRAL_REGISTRY), // On-chain referral registry
+      tx.object(CONTRACTS.PER_TYPE_SUPPLY),
+      tx.object(CONTRACTS.WHITELIST),
+      tx.object(CONTRACTS.TREASURY_CONFIG),
+      tx.object(CONTRACTS.REFERRAL_REGISTRY),
+      tx.object(CONTRACTS.GLOBAL_STATS),
+      tx.object(CONTRACTS.USER_STATS_REGISTRY),
       tx.object(CONTRACTS.SHARED_TREASURY),
-      tx.object(userKioskId), // User's kiosk (shared object)
-      tx.object(userKioskCapId), // User's kiosk ownership cap
-      tx.object(CONTRACTS.TRANSFER_POLICY), // TransferPolicy for NFT
+      tx.object(userKioskId),
+      tx.object(userKioskCapId),
+      tx.object(CONTRACTS.TRANSFER_POLICY),
       tx.object(shtCoinId),
       suiPayment,
-      tx.pure.u64(quantity), // Pack quantity
-      tx.object(SUI_RANDOM_OBJECT_ID),
+      tx.pure.u64(quantity),
+      tx.object.random(),
       tx.object(SUI_CLOCK_OBJECT_ID),
     ],
   });
@@ -170,6 +301,7 @@ export function createSetReferrerTransaction(
     target: FUNCTIONS.SET_REFERRER,
     arguments: [
       tx.object(CONTRACTS.REFERRAL_REGISTRY),
+      tx.object(CONTRACTS.PACK_SUPPLY), // NEW: Required to check if user already minted
       tx.pure.address(referrerAddress),
       tx.object(SUI_CLOCK_OBJECT_ID),
     ],
@@ -193,17 +325,29 @@ export function createNestTransaction(slotIndex: number): Transaction {
   return tx;
 }
 
+/**
+ * Stake a duck from kiosk into a nest
+ * The duck must be locked in the user's kiosk. This function uses the staking rule
+ * to bypass royalties when transferring to the nest contract.
+ */
 export function stakeNestTransaction(
+  duckNftId: string,
   nestId: string,
-  duckNftId: string
+  userKioskId: string,
+  userKioskCapId: string
 ): Transaction {
   const tx = new Transaction();
 
   tx.moveCall({
     target: FUNCTIONS.STAKE_DUCK,
     arguments: [
-      tx.object(duckNftId),
+      tx.object(userKioskId),
+      tx.object(userKioskCapId),
+      tx.pure.id(duckNftId),
       tx.object(nestId),
+      tx.object(CONTRACTS.TRANSFER_POLICY),
+      tx.object(CONTRACTS.NEST_REGISTRY),
+      tx.object(CONTRACTS.HARVEST_STATS),
       tx.object(SUI_CLOCK_OBJECT_ID),
     ],
   });
@@ -212,46 +356,9 @@ export function stakeNestTransaction(
 }
 
 /**
- * Unlock a duck from kiosk to wallet
- * This must be called before staking a duck that's locked in a kiosk
- * The duck will be transferred to the user's wallet after this transaction
+ * Unstake a Duck from a Nest
+ * Auto-harvests any accumulated rewards before returning duck to kiosk
  */
-export function unlockDuckFromKioskTransaction(
-  duckNftId: string,
-  userKioskId: string,
-  userKioskCapId: string
-): Transaction {
-  const tx = new Transaction();
-
-  tx.moveCall({
-    target: FUNCTIONS.UNLOCK_DUCK_FOR_STAKING,
-    arguments: [
-      tx.object(userKioskId),
-      tx.object(userKioskCapId),
-      tx.object(CONTRACTS.TRANSFER_POLICY),
-      tx.pure.id(duckNftId),
-    ],
-  });
-
-  return tx;
-}
-
-/**
- * Stake a duck from a kiosk into a nest
- * NOTE: This will unlock the duck first, then you need to stake it in a separate transaction
- * The unlock is necessary because ducks are locked in kiosks for TradePort compatibility
- */
-export function stakeNestFromKioskTransaction(
-  nestId: string,
-  duckNftId: string,
-  userKioskId: string,
-  userKioskCapId: string
-): Transaction {
-  // For kiosk ducks, we only unlock them first
-  // After unlock, the duck will be in the wallet and can be staked normally
-  return unlockDuckFromKioskTransaction(duckNftId, userKioskId, userKioskCapId);
-}
-
 export function unstakeNestTransaction(
   nestId: string,
   kioskId: string,
@@ -263,11 +370,13 @@ export function unstakeNestTransaction(
     target: FUNCTIONS.UNSTAKE_DUCK,
     arguments: [
       tx.object(nestId),
+      tx.object(CONTRACTS.HARVEST_STATS),
+      tx.object(CONTRACTS.NEST_MINT_CAP), // For auto-harvest minting
+      tx.object(CONTRACTS.SHARED_TREASURY), // For auto-harvest minting
+      tx.object.random(), // For auto-harvest luck rolls
       tx.object(kioskId),
       tx.object(kioskCapId),
-      tx.object(CONTRACTS.NEST_MINT_CAP),
-      tx.object(CONTRACTS.SHARED_TREASURY),
-      tx.object(SUI_RANDOM_OBJECT_ID),
+      tx.object(CONTRACTS.TRANSFER_POLICY), // Required for locking duck back to kiosk
       tx.object(SUI_CLOCK_OBJECT_ID),
     ],
   });
@@ -275,6 +384,11 @@ export function unstakeNestTransaction(
   return tx;
 }
 
+/**
+ * Harvest SHT from a staked Duck
+ * Single-step harvest that processes immediately using on-chain randomness
+ * Supports accumulated harvest cycles (up to 30, capped at 5 days)
+ */
 export function harvestNestTransaction(nestId: string): Transaction {
   const tx = new Transaction();
 
@@ -282,9 +396,10 @@ export function harvestNestTransaction(nestId: string): Transaction {
     target: FUNCTIONS.HARVEST_DUCK,
     arguments: [
       tx.object(nestId),
+      tx.object(CONTRACTS.HARVEST_STATS),
       tx.object(CONTRACTS.NEST_MINT_CAP),
       tx.object(CONTRACTS.SHARED_TREASURY),
-      tx.object(SUI_RANDOM_OBJECT_ID),
+      tx.object.random(),
       tx.object(SUI_CLOCK_OBJECT_ID),
     ],
   });
@@ -311,74 +426,64 @@ export function upgradeNestTransaction(
 }
 
 /**
- * TOKEN SALE FUNCTIONS (Overflow Sale)
- */
-
-export function buyTokenTransaction(
-  suiCoinId: string,
-  amount: number
-): Transaction {
-  const tx = new Transaction();
-
-  tx.moveCall({
-    target: FUNCTIONS.BUY_TOKEN,
-    arguments: [
-      tx.object(CONTRACTS.OVERFLOW_SALE),
-      tx.object(suiCoinId),
-      tx.pure.u64(amount),
-      tx.object(SUI_CLOCK_OBJECT_ID),
-    ],
-  });
-
-  return tx;
-}
-
-export function claimTokenTransaction(): Transaction {
-  const tx = new Transaction();
-
-  tx.moveCall({
-    target: FUNCTIONS.CLAIM_TOKEN,
-    arguments: [
-      tx.object(CONTRACTS.OVERFLOW_SALE),
-      tx.object(CONTRACTS.SHARED_TREASURY),
-      tx.object(SUI_CLOCK_OBJECT_ID),
-    ],
-  });
-
-  return tx;
-}
-
-export function claimRefundTransaction(): Transaction {
-  const tx = new Transaction();
-
-  tx.moveCall({
-    target: FUNCTIONS.CLAIM_REFUND,
-    arguments: [
-      tx.object(CONTRACTS.OVERFLOW_SALE),
-      tx.object(SUI_CLOCK_OBJECT_ID),
-    ],
-  });
-
-  return tx;
-}
-
-/**
  * ADMIN FUNCTIONS - Kiosk & Policy Setup
  */
 
 /**
- * Setup TransferPolicy for TradePort compatibility (admin-only)
- * This is a placeholder for future policy rule additions
+ * Setup royalty policy for TradePort marketplace compatibility (admin-only)
+ * Adds RoyaltyRule and StakingRule to the TransferPolicy
+ * - RoyaltyRule: Enforces royalty on marketplace sales
+ * - StakingRule: Allows free staking/unstaking to Nest
+ *
+ * @param transferPolicyCapId - The TransferPolicyCap object ID (required for policy modifications)
+ * @param royaltyBps - Royalty in basis points (e.g., 500 = 5%)
+ * @param minRoyalty - Minimum royalty amount in MIST
  */
-export function setupPolicyForTradeportTransaction(): Transaction {
+export function setupRoyaltyPolicyTransaction(
+  transferPolicyCapId: string,
+  royaltyBps: number,
+  minRoyalty: bigint
+): Transaction {
   const tx = new Transaction();
 
   tx.moveCall({
-    target: FUNCTIONS.SETUP_POLICY_FOR_TRADEPORT,
+    target: FUNCTIONS.SETUP_ROYALTY_POLICY,
     arguments: [
       tx.object(CONTRACTS.ADMIN_CAP),
       tx.object(CONTRACTS.TRANSFER_POLICY),
-      tx.object(CONTRACTS.TRANSFER_POLICY_CAP),
+      tx.object(transferPolicyCapId),
+      tx.pure.address(CONTRACTS.NEST_REGISTRY), // nest_registry_addr for StakingRule
+      tx.pure.u16(royaltyBps),
+      tx.pure.u64(minRoyalty),
+    ],
+  });
+
+  return tx;
+}
+
+/**
+ * Update royalty configuration (admin-only)
+ * Removes old RoyaltyRule and adds new one with updated parameters
+ *
+ * @param transferPolicyCapId - The TransferPolicyCap object ID
+ * @param newRoyaltyBps - New royalty in basis points
+ * @param newMinRoyalty - New minimum royalty amount in MIST
+ */
+export function adminUpdateRoyaltyTransaction(
+  transferPolicyCapId: string,
+  newRoyaltyBps: number,
+  newMinRoyalty: bigint
+): Transaction {
+  const tx = new Transaction();
+
+  tx.moveCall({
+    target: FUNCTIONS.ADMIN_UPDATE_ROYALTY,
+    arguments: [
+      tx.object(CONTRACTS.ADMIN_CAP),
+      tx.object(CONTRACTS.TRANSFER_POLICY),
+      tx.object(transferPolicyCapId),
+      tx.pure.u16(newRoyaltyBps),
+      tx.pure.u64(newMinRoyalty),
     ],
   });
 
@@ -466,6 +571,83 @@ export function adminUpdateGoldenPriceTransaction(
 }
 
 /**
+ * ADMIN FUNCTIONS - Genesis Batch Pricing
+ */
+
+export function adminUpdateGenesisWhitelistPricesTransaction(
+  newBasicSuiCost: number,
+  newRareSuiCost: number,
+  newGoldenSuiCost: number
+): Transaction {
+  const tx = new Transaction();
+
+  tx.moveCall({
+    target: `${CONTRACTS.PACKAGE_ID}::duck_nft::admin_update_genesis_whitelist_prices`,
+    arguments: [
+      tx.object(CONTRACTS.ADMIN_CAP),
+      tx.object(CONTRACTS.PACK_SUPPLY),
+      tx.pure.u64(newBasicSuiCost),
+      tx.pure.u64(newRareSuiCost),
+      tx.pure.u64(newGoldenSuiCost),
+    ],
+  });
+
+  return tx;
+}
+
+export function adminUpdateGenesisPublicPricesTransaction(
+  newBasicSuiCost: number,
+  newRareSuiCost: number,
+  newGoldenSuiCost: number
+): Transaction {
+  const tx = new Transaction();
+
+  tx.moveCall({
+    target: `${CONTRACTS.PACKAGE_ID}::duck_nft::admin_update_genesis_public_prices`,
+    arguments: [
+      tx.object(CONTRACTS.ADMIN_CAP),
+      tx.object(CONTRACTS.PACK_SUPPLY),
+      tx.pure.u64(newBasicSuiCost),
+      tx.pure.u64(newRareSuiCost),
+      tx.pure.u64(newGoldenSuiCost),
+    ],
+  });
+
+  return tx;
+}
+
+/**
+ * ADMIN FUNCTIONS - Per-Pack-Type Limits
+ * These can only be called when NO minting is active
+ * (allowed during: before game start, or during cooldown periods between batches)
+ *
+ * Pass 0 for any pack type to remove its limit (unlimited minting of that type)
+ * If ALL THREE are non-zero, they must sum to the batch supply
+ */
+
+export function adminUpdatePackLimitsTransaction(
+  newBasicMax: number,
+  newRareMax: number,
+  newGoldenMax: number
+): Transaction {
+  const tx = new Transaction();
+
+  tx.moveCall({
+    target: `${CONTRACTS.PACKAGE_ID}::duck_nft::admin_update_pack_limits`,
+    arguments: [
+      tx.object(CONTRACTS.ADMIN_CAP),
+      tx.object(CONTRACTS.PACK_SUPPLY),
+      tx.object(CONTRACTS.PER_TYPE_SUPPLY),
+      tx.pure.u64(newBasicMax),
+      tx.pure.u64(newRareMax),
+      tx.pure.u64(newGoldenMax),
+    ],
+  });
+
+  return tx;
+}
+
+/**
  * ADMIN FUNCTIONS - Treasury Wallet
  */
 
@@ -480,186 +662,6 @@ export function adminUpdateTreasuryWalletTransaction(
       tx.object(CONTRACTS.ADMIN_CAP),
       tx.object(CONTRACTS.TREASURY_CONFIG),
       tx.pure.address(newWalletAddress),
-    ],
-  });
-
-  return tx;
-}
-
-/**
- * ADMIN FUNCTIONS - Token Distribution
- */
-
-// export function distributeLiquidityTransaction(
-//   recipientAddress: string,
-//   amount: number
-// ): Transaction {
-//   const tx = new Transaction();
-
-//   tx.moveCall({
-//     target: `${CONTRACTS.PACKAGE_ID}::shttoken::distribute_liquidity_allocation`,
-//     arguments: [
-//       tx.object(CONTRACTS.TOKENOMICS_ADMIN_CAP),
-//       tx.object(CONTRACTS.TOKENOMICS),
-//       tx.pure.address(recipientAddress),
-//       tx.pure.u64(amount),
-//     ],
-//   });
-
-//   return tx;
-// }
-
-// export function distributeMarketingTransaction(
-//   recipientAddress: string,
-//   amount: number
-// ): Transaction {
-//   const tx = new Transaction();
-
-//   tx.moveCall({
-//     target: FUNCTIONS.DISTRIBUTE_MARKETING,
-//     arguments: [
-//       tx.object(CONTRACTS.TOKENOMICS_ADMIN_CAP),
-//       tx.object(CONTRACTS.TOKENOMICS),
-//       tx.pure.address(recipientAddress),
-//       tx.pure.u64(amount),
-//     ],
-//   });
-
-//   return tx;
-// }
-
-// export function distributeTreasuryTransaction(
-//   recipientAddress: string,
-//   amount: number
-// ): Transaction {
-//   const tx = new Transaction();
-
-//   tx.moveCall({
-//     target: `${CONTRACTS.PACKAGE_ID}::shttoken::distribute_treasury_allocation`,
-//     arguments: [
-//       tx.object(CONTRACTS.TOKENOMICS_ADMIN_CAP),
-//       tx.object(CONTRACTS.TOKENOMICS),
-//       tx.pure.address(recipientAddress),
-//       tx.pure.u64(amount),
-//     ],
-//   });
-
-//   return tx;
-// }
-
-// export function createTeamVestingTransaction(
-//   beneficiaryAddress: string,
-//   amount: number,
-//   cliffDurationMs: number,
-//   vestingDurationMs: number
-// ): Transaction {
-//   const tx = new Transaction();
-
-//   tx.moveCall({
-//     target: `${CONTRACTS.PACKAGE_ID}::shttoken::create_team_vesting`,
-//     arguments: [
-//       tx.object(CONTRACTS.TOKENOMICS_ADMIN_CAP),
-//       tx.object(CONTRACTS.TOKENOMICS),
-//       tx.pure.address(beneficiaryAddress),
-//       tx.pure.u64(amount),
-//       tx.pure.u64(cliffDurationMs),
-//       tx.pure.u64(vestingDurationMs),
-//       tx.object(SUI_CLOCK_OBJECT_ID),
-//     ],
-//   });
-
-//   return tx;
-// }
-
-// export function createAdvisorVestingTransaction(
-//   beneficiaryAddress: string,
-//   amount: number,
-//   vestingDurationMs: number
-// ): Transaction {
-//   const tx = new Transaction();
-
-//   tx.moveCall({
-//     target: `${CONTRACTS.PACKAGE_ID}::shttoken::create_advisor_vesting`,
-//     arguments: [
-//       tx.object(CONTRACTS.TOKENOMICS_ADMIN_CAP),
-//       tx.object(CONTRACTS.TOKENOMICS),
-//       tx.pure.address(beneficiaryAddress),
-//       tx.pure.u64(amount),
-//       tx.pure.u64(vestingDurationMs),
-//       tx.object(SUI_CLOCK_OBJECT_ID),
-//     ],
-//   });
-
-//   return tx;
-// }
-
-/**
- * ADMIN FUNCTIONS - Sale Management
- */
-
-export function setPublicSaleTransaction(isActive: boolean): Transaction {
-  const tx = new Transaction();
-
-  tx.moveCall({
-    target: FUNCTIONS.SET_PUBLIC_SALE,
-    arguments: [
-      tx.object(CONTRACTS.OVERFLOW_SALE_ADMIN_CAP),
-      tx.object(CONTRACTS.OVERFLOW_SALE),
-      tx.pure.bool(isActive),
-    ],
-  });
-
-  return tx;
-}
-
-export function setPublicClaimTransaction(isActive: boolean): Transaction {
-  const tx = new Transaction();
-
-  tx.moveCall({
-    target: FUNCTIONS.SET_PUBLIC_CLAIM,
-    arguments: [
-      tx.object(CONTRACTS.OVERFLOW_SALE_ADMIN_CAP),
-      tx.object(CONTRACTS.OVERFLOW_SALE),
-      tx.pure.bool(isActive),
-    ],
-  });
-
-  return tx;
-}
-
-export function claimSaleBalanceTransaction(
-  recipientAddress: string
-): Transaction {
-  const tx = new Transaction();
-
-  tx.moveCall({
-    target: FUNCTIONS.CLAIM_BALANCE,
-    arguments: [
-      tx.object(CONTRACTS.OVERFLOW_SALE_ADMIN_CAP),
-      tx.object(CONTRACTS.OVERFLOW_SALE),
-      tx.pure.address(recipientAddress),
-    ],
-  });
-
-  return tx;
-}
-
-/**
- * SIMPLE MINT FUNCTION (FOR TESTING)
- */
-
-export function mintSHTSimpleTransaction(
-  recipientAddress: string,
-  amount: number
-): Transaction {
-  const tx = new Transaction();
-
-  tx.moveCall({
-    target: FUNCTIONS.MINT_SHT_SIMPLE,
-    arguments: [
-      tx.object(CONTRACTS.SHARED_TREASURY),
-      tx.pure.address(recipientAddress),
-      tx.pure.u64(amount),
     ],
   });
 
@@ -686,23 +688,32 @@ export function initializeTeamMintTransaction(
   return tx;
 }
 
-export function teamMintGoldenPacksTransaction(
-  teamMintCapId: string,
-  quantity: number
-): Transaction {
-  const tx = new Transaction();
+/**
+ * Team mint golden packs (free, no SHT/SUI required)
+ * NFTs are transferred directly to the team wallet (not to kiosk)
+ * @param teamMintCapId - The TeamMintCap object ID owned by team wallet
+ * @param quantity - Number of golden packs to mint (max 100 total)
+ */
+// export function teamMintGoldenPacksTransaction(
+//   teamMintCapId: string,
+//   quantity: number
+// ): Transaction {
+//   const tx = new Transaction();
 
-  tx.moveCall({
-    target: FUNCTIONS.TEAM_MINT_GOLDEN_PACKS,
-    arguments: [
-      tx.object(teamMintCapId),
-      tx.pure.u64(quantity),
-      tx.object(SUI_RANDOM_OBJECT_ID),
-    ],
-  });
+//   tx.moveCall({
+//     target: FUNCTIONS.TEAM_MINT_GOLDEN_PACKS,
+//     arguments: [
+//       tx.object(teamMintCapId),
+//       tx.object(CONTRACTS.PACK_SUPPLY),
+//       tx.object(CONTRACTS.GLOBAL_STATS),
+//       tx.pure.u64(quantity),
+//       tx.object.random(),
+//       tx.object(SUI_CLOCK_OBJECT_ID),
+//     ],
+//   });
 
-  return tx;
-}
+//   return tx;
+// }
 
 /**
  * GAME INITIALIZATION & WHITELIST FUNCTIONS
@@ -710,6 +721,7 @@ export function teamMintGoldenPacksTransaction(
 
 /**
  * Initialize the game (starts Genesis Batch: 600 packs, Phase: Whitelist)
+ * Also resets per-type supplies based on configured limits
  */
 export function initializeGameStartTransaction(): Transaction {
   const tx = new Transaction();
@@ -719,6 +731,7 @@ export function initializeGameStartTransaction(): Transaction {
     arguments: [
       tx.object(CONTRACTS.ADMIN_CAP),
       tx.object(CONTRACTS.PACK_SUPPLY),
+      tx.object(CONTRACTS.PER_TYPE_SUPPLY),
       tx.object(SUI_CLOCK_OBJECT_ID),
     ],
   });
@@ -778,23 +791,6 @@ export function createRemoveFromWhitelistTransaction(
       tx.object(CONTRACTS.ADMIN_CAP),
       tx.object(CONTRACTS.WHITELIST),
       tx.pure.address(address),
-    ],
-  });
-
-  return tx;
-}
-
-/**
- * Admin function to skip the whitelist phase (for testing/development)
- */
-export function createSkipWhitelistPhaseTransaction(): Transaction {
-  const tx = new Transaction();
-
-  tx.moveCall({
-    target: FUNCTIONS.ADMIN_SKIP_WHITELIST_PHASE,
-    arguments: [
-      tx.object(CONTRACTS.ADMIN_CAP),
-      tx.object(CONTRACTS.PACK_SUPPLY),
     ],
   });
 

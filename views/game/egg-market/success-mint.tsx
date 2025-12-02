@@ -9,9 +9,10 @@ import AnimatedWebP from "@/components/game/animated-webp";
 import PixelTitle from "@/components/pixel-title";
 import PixelDescriptions from "@/components/pixel-description";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
+// import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { truncateAddress } from "@/lib/utils";
+import useSounds from "@/hooks/useSounds";
 
 interface FetchDucks {
   newlyMintedDucks: any;
@@ -21,21 +22,21 @@ const SuccessMint = ({ newlyMintedDucks }: FetchDucks) => {
   const {
     isPayNow,
     rarity,
-    amount,
     isPlaying,
     setIsPlaying,
     setIsSuccess,
     isSuccess,
     reset,
   } = usePayNow((store) => store);
+  const { congratsFx, hover, btnClick } = useSounds();
 
-  const router = useRouter();
+  // const router = useRouter();
   const prefersReducedMotion = useReducedMotion();
 
-  function handleTheNest() {
-    router.push("/game/the-nest");
-    reset();
-  }
+  // function handleTheNest() {
+  //   router.push("/game/the-nest");
+  //   reset();
+  // }
 
   // Auto-stop after 3.5s
   useEffect(() => {
@@ -47,6 +48,12 @@ const SuccessMint = ({ newlyMintedDucks }: FetchDucks) => {
       return () => clearTimeout(timer);
     }
   }, [isPlaying, setIsPlaying, setIsSuccess]);
+
+  useEffect(() => {
+    if (isSuccess) {
+      congratsFx();
+    }
+  }, [isSuccess]);
 
   // No overlay at all when not paying
   if (!isPayNow) return null;
@@ -106,13 +113,15 @@ const SuccessMint = ({ newlyMintedDucks }: FetchDucks) => {
                 <>
                   <PixelTitle
                     text={"You have successfully bought Egg Packs!"}
-                    className={"text-accent-01 ty-h2 absolute top-[12rem]"}
+                    className={
+                      "text-accent-01 ty-h2 absolute top-[5rem] md:top-[12rem] text-center"
+                    }
                     color={"#1b1d28"}
                   />
                   <PixelTitle
-                    text={amount}
+                    text={newlyMintedDucks.length}
                     className={
-                      "text-accent-01 ty-h2 absolute bottom-[13rem] z-[2] ml-8"
+                      "text-accent-01 ty-h2 absolute bottom-[11rem] md:bottom-[13rem] z-[2] ml-8 text-center"
                     }
                     color={"#1b1d28"}
                   />
@@ -176,31 +185,32 @@ const SuccessMint = ({ newlyMintedDucks }: FetchDucks) => {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 20 }}
               transition={{ duration: 0.4, ease: [0.25, 0.1, 0.25, 1] }}
-              className="flex flex-col gap-8 items-center justify-center"
+              className="flex flex-col gap-1 md:gap-8 items-center justify-center"
             >
               <PixelTitle
-                text={`You have successfully hatched ${amount} ${rarity} Egg Packs!`}
-                className={"text-accent-01 ty-h2"}
+                text={`You have successfully hatched ${newlyMintedDucks.length} ${rarity} Egg Packs!`}
+                className={"text-accent-01 ty-h4 md:ty-h2 text-center"}
                 color={"#1b1d28"}
               />
               {/* New Ducks Modal */}
               {newlyMintedDucks.length > 0 && (
-                <div className="flex flex-wrap items-center justify-center gap-8 max-w-[1200px] grow w-full">
+                <div className="flex flex-wrap items-center justify-center gap-8 max-w-[1200px] grow w-full py-8  min-h-[350px] max-h-[350px] md:min-h-[500px] md:max-h-[500px] overflow-y-auto pixel-scroll faded-corners">
                   {newlyMintedDucks.map((duck: any) => {
                     const duckData = duck.data?.content?.fields;
-                    const rarityName = duckData?.rarity;
+                    const rarityName = duckData?.rarity_name;
+                    const rarityNameLower = rarityName?.toLowerCase();
 
                     return (
                       <div
                         key={duck.data?.objectId}
                         className={
-                          "flex flex-col items-center justify-center gap-4"
+                          "flex flex-col items-center justify-center gap-4 "
                         }
                       >
-                        <div className="flex items-center justify-center p-2 border-2 border-accent-01 bg-dark shadow-[0_4px_0_0_#1B1D28] min-w-[196px]">
+                        <div className="flex items-center justify-center p-2 border-2 border-accent-01 bg-dark shadow-[0_4px_0_0_#1B1D28] min-w-[100px] md:min-w-[196px]">
                           <PixelDescriptions
                             text={rarityName}
-                            className={"text-accent-01 ty-h4"}
+                            className={"text-accent-01 ty-title md:ty-h4"}
                             color={"#1b1d28"}
                           />
                         </div>
@@ -209,11 +219,11 @@ const SuccessMint = ({ newlyMintedDucks }: FetchDucks) => {
                             src={
                               // duckData?.image_url ||
                               (() => {
-                                if (rarityName === "golden")
+                                if (rarityNameLower === "golden")
                                   return "/cards/golden.png";
-                                else if (rarityName === "king")
+                                else if (rarityNameLower === "king")
                                   return "/cards/king.png";
-                                else if (rarityName === "queen")
+                                else if (rarityNameLower === "queen")
                                   return "/cards/queen.png";
                                 else return "/cards/common.png";
                               })()
@@ -221,25 +231,26 @@ const SuccessMint = ({ newlyMintedDucks }: FetchDucks) => {
                             alt={
                               // duckData?.image_url ||
                               (() => {
-                                if (rarityName === "golden")
+                                if (rarityNameLower === "golden")
                                   return "/cards/golden.png";
-                                else if (rarityName === "king")
+                                else if (rarityNameLower === "king")
                                   return "/cards/king.png";
-                                else if (rarityName === "queen")
+                                else if (rarityNameLower === "queen")
                                   return "/cards/queen.png";
                                 else return "/cards/common.png";
                               })()
                             }
                             height={358.4}
                             width={256}
+                            className="w-full max-w-[150px] md:max-w-[256px]"
                             onError={(e) => {
                               // Fallback to local images if Walrus URL fails
                               const localImage = (() => {
-                                if (rarityName === "golden")
+                                if (rarityNameLower === "golden")
                                   return "/cards/golden.png";
-                                else if (rarityName === "king")
+                                else if (rarityNameLower === "king")
                                   return "/cards/king.png";
-                                else if (rarityName === "queen")
+                                else if (rarityNameLower === "queen")
                                   return "/cards/queen.png";
                                 else return "/cards/common.png";
                               })();
@@ -263,11 +274,20 @@ const SuccessMint = ({ newlyMintedDucks }: FetchDucks) => {
                               }
                             }}
                           />
-                          <h1 className="absolute bottom-[0.4rem]">
+                          <h1 className="absolute -bottom-[0.4rem] md:bottom-[0.4rem]">
                             <PixelDescriptions
                               text={truncateAddress(duck.data?.objectId)}
-                              className={"text-white ty-h4"}
-                              color={"#44399f"}
+                              className={"text-white ty-h6 md:ty-h4"}
+                              // color={"#44399f"}
+                              color={(() => {
+                                if (rarityNameLower === "golden")
+                                  return "#ea8c03";
+                                else if (rarityNameLower === "king")
+                                  return "#5b131e";
+                                else if (rarityNameLower === "queen")
+                                  return "#44399f";
+                                else return "#60482b";
+                              })()}
                             />
                           </h1>
                         </div>
@@ -279,22 +299,27 @@ const SuccessMint = ({ newlyMintedDucks }: FetchDucks) => {
 
               <div className="flex flex-wrap items-center justify-center gap-4">
                 <motion.button
+                  onMouseEnter={hover}
+                  onMouseDown={btnClick}
                   whileHover={{ scale: 1.05 }}
                   whileTap={{ scale: 0.95 }}
                   onClick={reset}
-                  className="py-4 px-8"
+                  className="md:py-4 md:px-8"
                 >
                   <PixelTitle
                     text={"Buy more packs"}
-                    className={"text-accent-01 ty-h3"}
+                    className={"text-accent-01 ty-h5 md:ty-h3"}
                     color={"#1b1d28"}
                   />
                 </motion.button>
 
-                <motion.button
+                {/* <motion.button
+                  onMouseEnter={hover}
+                  onMouseDown={btnClick}
                   whileHover={{ scale: 1.05 }}
                   whileTap={{ scale: 0.95 }}
-                  onClick={handleTheNest}
+                  // onClick={handleTheNest}
+                  disabled
                   className="hover:opacity-50 ease-out duration-200"
                 >
                   <Image
@@ -302,8 +327,10 @@ const SuccessMint = ({ newlyMintedDucks }: FetchDucks) => {
                     alt={"continue"}
                     height={79}
                     width={263}
+                    unoptimized
+                    className="w-full max-w-[150px] md:max-w-[263px]"
                   />
-                </motion.button>
+                </motion.button> */}
               </div>
             </motion.div>
           )}

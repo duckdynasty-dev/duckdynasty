@@ -9,139 +9,343 @@ import { useCurrentAccount, useSuiClient } from "@mysten/dapp-kit";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import {
-  useHasUserKiosk,
+  useCooldownStatus,
+  useGenesisPackPrices,
+  useLaunchEventStatus,
   usePackPrices,
+  usePackSupplyStatus,
+  usePerTypeSupplyStatus,
+  useUserDucks,
   useUserKiosk,
-  // usePackSupplyStatus,
-  // useSHTBalance,
-  // useSUIBalance,
+  useUserKioskNFTs,
 } from "@/lib/hooks/useContractQuery";
 import {
   getUserKiosk,
-  getUserKioskNFTs,
   getUserSHTCoins,
   getUserSUICoins,
 } from "@/lib/contracts/queries";
 import {
   createHatchBasicEggTransaction,
+  createHatchGenesisBasicEggTransaction,
+  createHatchGenesisGoldenEggTransaction,
+  createHatchGenesisRareEggTransaction,
   createHatchGoldenEggTransaction,
   createHatchRareEggTransaction,
   createKioskTransaction,
 } from "@/lib/contracts/transactions";
 import { useTransaction } from "@/lib/hooks/useContract";
 import { CONTRACTS } from "@/constants/contracts";
+import { useToasterStore } from "@/lib/store/toaster.store";
+import Toaster from "@/components/game/toaster";
+import useSounds from "@/hooks/useSounds";
+import { useIncrementStore } from "@/lib/store/increment-store";
 
-const PayNow = () => {
+const parseTransactionError = (error: any, cooldownStatus: any): string => {
+  const errorStr = error?.message || error?.toString() || "";
+
+  // Check for cooldown error (EInCooldown = error code 16)
+  if (
+    errorStr.includes("EInCooldown") ||
+    (errorStr.includes("error") && errorStr.includes("16"))
+  ) {
+    const cooldownInfo = cooldownStatus?.timeRemaining
+      ? ` Cooldown ends in ${Math.floor(
+          cooldownStatus.timeRemaining / (1000 * 60 * 60)
+        )}h ${Math.floor(
+          (cooldownStatus.timeRemaining % (1000 * 60 * 60)) / (1000 * 60)
+        )}m`
+      : "";
+    return `⏰ Sale is in cooldown period! Please wait for the next batch to start.${cooldownInfo}`;
+  }
+
+  // Check for sold out (EPackSoldOut = error code 3)
+  if (
+    errorStr.includes("EPackSoldOut") ||
+    (errorStr.includes("error") && errorStr.includes("3"))
+  ) {
+    return `😔 All packs sold out! The batch will enter a 24-hour cooldown, then a new batch will start automatically.`;
+  }
+
+  // Check for rate limiting errors (NEW)
+  if (
+    errorStr.includes("EPublicRateLimitExceeded") ||
+    (errorStr.includes("error") && errorStr.includes("19"))
+  ) {
+    return `⚠️ Rate limit exceeded: Maximum 5 packs per transaction during public sale!`;
+  }
+
+  if (
+    errorStr.includes("EUserCooldownActive") ||
+    (errorStr.includes("error") && errorStr.includes("20"))
+  ) {
+    return `⏰ Please wait 5 seconds between purchases! This prevents spam and ensures fair access for all players.`;
+  }
+
+  // Check for insufficient funds
+  if (
+    errorStr.includes("EInsufficientSHT") ||
+    (errorStr.includes("error") && errorStr.includes("1"))
+  ) {
+    return `Insufficient SHT tokens. You need more SHT to purchase this pack.`;
+  }
+  if (
+    errorStr.includes("EInsufficientSUI") ||
+    (errorStr.includes("error") && errorStr.includes("2"))
+  ) {
+    return `Insufficient SUI. You need more SUI to complete this transaction.`;
+  }
+
+  return `Failed to hatch pack: ${error}`;
+};
+
+const PayNow = ({ maxLimit, egg_market }: any) => {
   const {
     isShowBuy,
     reset,
     rarity,
     setIsPayNow,
-    // isPayNow,
     setIsSuccess,
-    setRarity,
+    setIsShowBuy,
     setAmount,
+    setRarity,
     amount,
-  } = usePayNow((store: any) => store);
+  } = usePayNow((store) => store);
   const { data: kioskData, refetch: refetchKiosk } = useUserKiosk();
-  const { data: hasKiosk } = useHasUserKiosk();
+  // const { data: hasKiosk } = useHasUserKiosk();
+  const { data: launchStatus } = useLaunchEventStatus();
+  const { data: perTypeSupply } = usePerTypeSupplyStatus();
 
-  const suiClient: any = useSuiClient();
+  const client: any = useSuiClient();
   const currentAccount = useCurrentAccount();
   const [newlyMintedDucks, setNewlyMintedDucks] = useState<any[]>([]);
+  const { data: genesisPricesData } = useGenesisPackPrices();
 
-  const {
-    execute,
-    isLoading: isHatching,
-    // error: txError,
-    // success,
-  } = useTransaction();
+  const { execute, isLoading: isHatching } = useTransaction();
+  const { data: cooldownStatus } = useCooldownStatus();
+  const { data: supplyData } = usePackSupplyStatus();
+  const { handleIncrement: increment } = useIncrementStore();
 
-  // const { data: supplyData, refetch: refetchSupply } = usePackSupplyStatus();
+  const { setTextToaster } = useToasterStore((store) => store);
+
   const { data: pricesData } = usePackPrices();
-  // const { data: shtBalance } = useSHTBalance();
-  // const { data: suiBalance } = useSUIBalance();
+
+  const { refetch: refetchDucks } = useUserDucks();
+  const { refetch: refetchKioskNFTs } = useUserKioskNFTs();
+
+  const { hover, btnClick } = useSounds();
+
+  const isGenesisBatch = launchStatus?.isActive || false;
+  const isWhitelistPhase = launchStatus?.isWhitelistPhase || false;
 
   const handleHatch = async (packType: RarityType) => {
     if (!currentAccount) {
-      alert("Please connect your wallet");
+      // alert("Please connect your wallet");
       return;
+    }
+
+    if (isGenesisBatch && !genesisPricesData) {
+      setTextToaster({
+        status: "Success",
+        text: `Loading genesis prices, please wait a moment...`,
+      });
+      return;
+    }
+
+    if (cooldownStatus?.inCooldown) {
+      const hours = Math.floor(cooldownStatus.timeRemaining / (1000 * 60 * 60));
+      const minutes = Math.floor(
+        (cooldownStatus.timeRemaining % (1000 * 60 * 60)) / (1000 * 60)
+      );
+
+      setTextToaster({
+        status: "Success",
+        text: `Cannot purchase during cooldown! Next batch starts in: ${hours}h ${minutes}m`,
+      });
+      return;
+    }
+
+    const cooldownEnded =
+      !cooldownStatus?.inCooldown && cooldownStatus?.timeRemaining === 0;
+    if (supplyData && supplyData.remainingPacks === 0 && !cooldownEnded) {
+      alert("😔 All packs sold out! Waiting for cooldown to start...");
+      return;
+    }
+
+    // Validate per-type supply limits
+    if (perTypeSupply) {
+      let availableForType = 0;
+      let packTypeName = "";
+
+      if (packType === "basic") {
+        availableForType =
+          perTypeSupply.maxBasicPerBatch === 0
+            ? Infinity
+            : perTypeSupply.basicRemaining;
+        packTypeName = "Basic";
+      } else if (packType === "rare") {
+        availableForType =
+          perTypeSupply.maxRarePerBatch === 0
+            ? Infinity
+            : perTypeSupply.rareRemaining;
+        packTypeName = "Rare";
+      } else {
+        availableForType =
+          perTypeSupply.maxGoldenPerBatch === 0
+            ? Infinity
+            : perTypeSupply.goldenRemaining;
+        packTypeName = "Golden";
+      }
+
+      if (availableForType === 0) {
+        setTextToaster({
+          status: "Error",
+          text: `${packTypeName} packs are sold out for this batch.`,
+        });
+        return;
+      }
+
+      if (amount > availableForType) {
+        setTextToaster({
+          status: "Error",
+          text: `Cannot mint ${amount} ${packTypeName} pack(s). Only ${availableForType} remaining for this pack type.`,
+        });
+        return;
+      }
     }
 
     setRarity(packType);
 
     try {
-      // Get user's coin objects
-      const shtCoins = await getUserSHTCoins(suiClient, currentAccount.address);
-      const suiCoins = await getUserSUICoins(suiClient, currentAccount.address);
+      const suiCoins = await getUserSUICoins(client, currentAccount.address);
 
-      console.log("SHT coins:", shtCoins);
-      console.log("SUI coins:", suiCoins);
+      let shtCoins: any[] = [];
+      let totalShtBalance = BigInt(0);
 
-      if (shtCoins.length === 0) {
-        alert(
-          "No SHT tokens found. Please get SHT tokens from the admin first."
+      if (!isGenesisBatch) {
+        shtCoins = await getUserSHTCoins(client, currentAccount.address);
+        console.log("SHT coins:", shtCoins);
+
+        if (shtCoins.length === 0) {
+          setTextToaster({
+            status: "Error",
+            text: `No SHT tokens found. Please get SHT tokens from the admin first.`,
+          });
+          return;
+        }
+
+        totalShtBalance = shtCoins.reduce(
+          (sum, coin) => sum + BigInt(coin.balance),
+          BigInt(0)
         );
-
-        return;
+        console.log("Total SHT balance:", totalShtBalance.toString());
       }
 
-      if (suiCoins.length === 0) {
-        alert(
-          "No SUI found. Please get SUI from the testnet faucet: https://faucet.testnet.sui.io"
-        );
+      console.log("SUI coins:", suiCoins);
 
+      if (suiCoins.length === 0) {
+        setTextToaster({
+          status: "Error",
+          text: `No SUI found. Please get SUI from the testnet faucet: https://faucet.testnet.sui.io`,
+        });
         return;
       }
 
       // Check total balances
-      const totalShtBalance = shtCoins.reduce(
-        (sum, coin) => sum + BigInt(coin.balance),
-        BigInt(0)
-      );
       const totalSuiBalance = suiCoins.reduce(
         (sum, coin) => sum + BigInt(coin.balance),
         BigInt(0)
       );
-
-      console.log("Total SHT balance:", totalShtBalance.toString());
       console.log("Total SUI balance:", totalSuiBalance.toString());
 
-      // Minimum SUI needed: pack cost + gas (estimate 0.1 SUI for gas)
-      const packSuiCost =
-        packType === "basic"
-          ? 10_000_000
-          : packType === "rare"
-          ? 1_000_000_000
-          : 15_000_000_000;
-      const minSuiNeeded = BigInt(packSuiCost) + BigInt(100_000_000); // pack cost + 0.1 SUI gas
+      // Determine actual SUI cost based on phase
+      let packSuiCostPerUnit: bigint;
+      if (isGenesisBatch && genesisPricesData) {
+        // Genesis batch pricing
+        if (isWhitelistPhase) {
+          if (packType === "basic") {
+            packSuiCostPerUnit = genesisPricesData.whitelistBasicSuiCost;
+          } else if (packType === "rare") {
+            packSuiCostPerUnit = genesisPricesData.whitelistRareSuiCost;
+          } else {
+            packSuiCostPerUnit = genesisPricesData.whitelistGoldenSuiCost;
+          }
+        } else {
+          // Public phase
+          if (packType === "basic") {
+            packSuiCostPerUnit = genesisPricesData.publicBasicSuiCost;
+          } else if (packType === "rare") {
+            packSuiCostPerUnit = genesisPricesData.publicRareSuiCost;
+          } else {
+            packSuiCostPerUnit = genesisPricesData.publicGoldenSuiCost;
+          }
+        }
+      } else {
+        // Regular game pricing
+        if (packType === "basic") {
+          packSuiCostPerUnit =
+            pricesData?.basicSuiCost || BigInt(3_000_000_000);
+        } else if (packType === "rare") {
+          packSuiCostPerUnit = pricesData?.rareSuiCost || BigInt(8_000_000_000);
+        } else {
+          packSuiCostPerUnit =
+            pricesData?.goldenSuiCost || BigInt(15_000_000_000);
+        }
+      }
+
+      // Minimum SUI needed: (pack cost × quantity) + gas (estimate 0.1 SUI for gas)
+      const totalPackCost = packSuiCostPerUnit * BigInt(amount);
+      const minSuiNeeded = totalPackCost + BigInt(100_000_000); // pack cost + 0.1 SUI gas
 
       if (totalSuiBalance < minSuiNeeded) {
-        alert(
-          `Insufficient SUI. You need at least ${
+        setTextToaster({
+          status: "Error",
+          text: `Insufficient SUI. You need at least ${
             Number(minSuiNeeded) / 1e9
-          } SUI (including gas). Get more from: https://faucet.testnet.sui.io`
-        );
-
+          } SUI (including gas). Get more from: https://faucet.testnet.sui.io`,
+        });
         return;
       }
 
       // Use the first available coin objects
-      const shtCoinId = shtCoins[0].coinObjectId;
+      const shtCoinId =
+        !isGenesisBatch && shtCoins.length > 0 ? shtCoins[0].coinObjectId : "";
       const suiCoinId = suiCoins[0].coinObjectId;
 
-      // Get dynamic SUI cost from pricesData
+      // Get dynamic SUI cost - use genesis prices during genesis batch
       let suiCostAmount: bigint;
-      if (packType === "basic") {
-        suiCostAmount = pricesData?.basicSuiCost || BigInt(3_000_000_000);
-      } else if (packType === "rare") {
-        suiCostAmount = pricesData?.rareSuiCost || BigInt(8_000_000_000);
+      if (isGenesisBatch && genesisPricesData) {
+        // Use genesis prices based on whitelist phase
+        if (isWhitelistPhase) {
+          if (packType === "basic") {
+            suiCostAmount = genesisPricesData.whitelistBasicSuiCost;
+          } else if (packType === "rare") {
+            suiCostAmount = genesisPricesData.whitelistRareSuiCost;
+          } else {
+            suiCostAmount = genesisPricesData.whitelistGoldenSuiCost;
+          }
+        } else {
+          // Public phase of genesis
+          if (packType === "basic") {
+            suiCostAmount = genesisPricesData.publicBasicSuiCost;
+          } else if (packType === "rare") {
+            suiCostAmount = genesisPricesData.publicRareSuiCost;
+          } else {
+            suiCostAmount = genesisPricesData.publicGoldenSuiCost;
+          }
+        }
       } else {
-        suiCostAmount = pricesData?.goldenSuiCost || BigInt(15_000_000_000);
+        // Regular game prices
+        if (packType === "basic") {
+          suiCostAmount = pricesData?.basicSuiCost || BigInt(3_000_000_000);
+        } else if (packType === "rare") {
+          suiCostAmount = pricesData?.rareSuiCost || BigInt(8_000_000_000);
+        } else {
+          suiCostAmount = pricesData?.goldenSuiCost || BigInt(15_000_000_000);
+        }
       }
 
       // Check if user needs to create kiosk first
-      if (!hasKiosk || !kioskData) {
+      if (!kioskData) {
         // Step 1: Create kiosk first
         console.log("User does not have a kiosk, creating one first...");
         const kioskTx = createKioskTransaction(currentAccount.address);
@@ -159,240 +363,267 @@ const PayNow = () => {
             },
             onError: (error) => {
               alert(`Failed to create kiosk: ${error}`);
-
               return;
             },
           });
         } catch (error) {
           console.error("Error creating kiosk:", error);
           alert("Failed to create kiosk. Please try again.");
-
           return;
         }
 
-        // After kiosk is created, refetch the data to get the kiosk IDs
-        const updatedKioskData = await refetchKiosk();
-        if (!updatedKioskData || !updatedKioskData.data) {
+        // After kiosk is created, fetch the kiosk data directly (allowing any kiosk, even empty ones)
+        const updatedKioskData = await getUserKiosk(
+          client,
+          currentAccount.address,
+          true
+        );
+        if (!updatedKioskData) {
           alert(
             "Kiosk created but could not retrieve kiosk data. Please try hatching again."
           );
-
           return;
         }
 
-        console.log("Kiosk data:", updatedKioskData.data);
+        console.log("Kiosk data:", updatedKioskData);
 
         // Now proceed with hatching using the newly created kiosk
         let tx;
-        if (packType === "basic") {
-          tx = createHatchBasicEggTransaction(
-            updatedKioskData.data.kioskId,
-            updatedKioskData.data.capId,
-            shtCoinId,
-            suiCoinId,
-            suiCostAmount,
-            amount
-          );
-        } else if (packType === "rare") {
-          tx = createHatchRareEggTransaction(
-            updatedKioskData.data.kioskId,
-            updatedKioskData.data.capId,
-            shtCoinId,
-            suiCoinId,
-            suiCostAmount,
-            amount
-          );
+        if (isGenesisBatch) {
+          // Genesis batch: SUI-only, no SHT required
+          if (packType === "basic") {
+            tx = createHatchGenesisBasicEggTransaction(
+              updatedKioskData.kioskId,
+              updatedKioskData.capId,
+              suiCostAmount,
+              amount
+            );
+          } else if (packType === "rare") {
+            tx = createHatchGenesisRareEggTransaction(
+              updatedKioskData.kioskId,
+              updatedKioskData.capId,
+              suiCostAmount,
+              amount
+            );
+          } else {
+            tx = createHatchGenesisGoldenEggTransaction(
+              updatedKioskData.kioskId,
+              updatedKioskData.capId,
+              suiCostAmount,
+              amount
+            );
+          }
         } else {
-          tx = createHatchGoldenEggTransaction(
-            updatedKioskData.data.kioskId,
-            updatedKioskData.data.capId,
-            shtCoinId,
-            suiCoinId,
-            suiCostAmount,
-            amount
-          );
+          // Regular game: SHT + SUI required
+          if (packType === "basic") {
+            tx = createHatchBasicEggTransaction(
+              updatedKioskData.kioskId,
+              updatedKioskData.capId,
+              shtCoinId,
+              suiCoinId,
+              suiCostAmount,
+              amount
+            );
+          } else if (packType === "rare") {
+            tx = createHatchRareEggTransaction(
+              updatedKioskData.kioskId,
+              updatedKioskData.capId,
+              shtCoinId,
+              suiCoinId,
+              suiCostAmount,
+              amount
+            );
+          } else {
+            tx = createHatchGoldenEggTransaction(
+              updatedKioskData.kioskId,
+              updatedKioskData.capId,
+              shtCoinId,
+              suiCoinId,
+              suiCostAmount,
+              amount
+            );
+          }
         }
 
         await execute(tx, {
-          onSuccess: () => {
+          onSuccess: async (response) => {
+            // refetchSupply();
+            setTextToaster({
+              status: "Success",
+              text: `Successfully hatched ${amount} ${packType} pack(s)!`,
+            });
+            fetchDucks(response);
             setIsPayNow(true);
-            setTimeout(() => {
-              fetchDucks();
-            }, 300);
-            setAmount(1);
+            // Immediately refresh duck data so new ducks appear right away
+            await Promise.all([refetchDucks(), refetchKioskNFTs()]);
+            // setAmount(1);
           },
           onError: (error) => {
-            alert(`Failed to hatch pack: ${error}`);
+            setTextToaster({
+              status: "Error",
+              text: `${parseTransactionError(error, cooldownStatus)}`,
+            });
           },
         });
       } else {
         // User has a kiosk - use existing kiosk
         let tx;
-        if (packType === "basic") {
-          tx = createHatchBasicEggTransaction(
-            kioskData.kioskId,
-            kioskData.capId,
-            shtCoinId,
-            suiCoinId,
-            suiCostAmount,
-            amount
-          );
-        } else if (packType === "rare") {
-          tx = createHatchRareEggTransaction(
-            kioskData.kioskId,
-            kioskData.capId,
-            shtCoinId,
-            suiCoinId,
-            suiCostAmount,
-            amount
-          );
+        if (isGenesisBatch) {
+          // Genesis batch: SUI-only, no SHT required
+          if (packType === "basic") {
+            tx = createHatchGenesisBasicEggTransaction(
+              kioskData.kioskId,
+              kioskData.capId,
+              suiCostAmount,
+              amount
+            );
+          } else if (packType === "rare") {
+            tx = createHatchGenesisRareEggTransaction(
+              kioskData.kioskId,
+              kioskData.capId,
+              suiCostAmount,
+              amount
+            );
+          } else {
+            tx = createHatchGenesisGoldenEggTransaction(
+              kioskData.kioskId,
+              kioskData.capId,
+              suiCostAmount,
+              amount
+            );
+          }
         } else {
-          tx = createHatchGoldenEggTransaction(
-            kioskData.kioskId,
-            kioskData.capId,
-            shtCoinId,
-            suiCoinId,
-            suiCostAmount,
-            amount
-          );
+          // Regular game: SHT + SUI required
+          if (packType === "basic") {
+            tx = createHatchBasicEggTransaction(
+              kioskData.kioskId,
+              kioskData.capId,
+              shtCoinId,
+              suiCoinId,
+              suiCostAmount,
+              amount
+            );
+          } else if (packType === "rare") {
+            tx = createHatchRareEggTransaction(
+              kioskData.kioskId,
+              kioskData.capId,
+              shtCoinId,
+              suiCoinId,
+              suiCostAmount,
+              amount
+            );
+          } else {
+            tx = createHatchGoldenEggTransaction(
+              kioskData.kioskId,
+              kioskData.capId,
+              shtCoinId,
+              suiCoinId,
+              suiCostAmount,
+              amount
+            );
+          }
         }
 
         await execute(tx, {
-          onSuccess: () => {
+          onSuccess: async (response) => {
+            setTextToaster({
+              status: "Success",
+              text: `Successfully hatched ${amount} ${packType} pack(s)!`,
+            });
+            fetchDucks(response);
             setIsPayNow(true);
-            setTimeout(() => {
-              fetchDucks();
-            }, 300);
-            // refetchSupply();
-            setAmount(1);
+            // Immediately refresh duck data so new ducks appear right away
+            await Promise.all([refetchDucks(), refetchKioskNFTs()]);
+            // setQuantity(1);
           },
           onError: (error) => {
-            alert(`Failed to hatch pack: ${error}`);
+            setTextToaster({
+              status: "Error",
+              text: `${parseTransactionError(error, cooldownStatus)}`,
+            });
           },
         });
       }
     } catch (error) {
       console.error("Error hatching:", error);
-      alert("Error preparing transaction. Please try again.");
+      setTextToaster({
+        status: "Error",
+        text: `Error preparing transaction. Please try again.`,
+      });
     }
   };
 
-  const fetchDucks = async () => {
-    console.log(
-      "[fetchDucks] START - currentAccount:",
-      currentAccount?.address
-    );
+  const fetchDucks = async (txResponse: any) => {
     if (!currentAccount?.address) {
-      console.log("[fetchDucks] No current account, returning early");
       return;
     }
 
     try {
-      // All ducks are minted directly into kiosks, so we only fetch from kiosks
-      console.log(
-        "[fetchDucks] Fetching ducks for address:",
-        currentAccount!.address
+      const objectChanges = txResponse?.objectChanges || [];
+
+      const duckNftType = `${CONTRACTS.PACKAGE_ID}::duck_nft::DuckNFT`;
+      const newlyCreatedDucks = objectChanges.filter(
+        (change: any) =>
+          change.type === "created" && change.objectType === duckNftType
       );
-      console.log("[fetchDucks] Looking for contract:", CONTRACTS.PACKAGE_ID);
 
-      // Fetch ducks from user's kiosk
-      let kioskDucks: any[] = [];
-      console.log("[fetchDucks] Calling getUserKiosk...");
-      const kioskData = await getUserKiosk(suiClient, currentAccount!.address);
-      console.log("[fetchDucks] getUserKiosk returned:", kioskData);
-
-      if (kioskData) {
-        console.log(
-          "[fetchDucks] Calling getUserKioskNFTs for kiosk:",
-          kioskData.kioskId
-        );
-        kioskDucks = await getUserKioskNFTs(suiClient, kioskData.kioskId);
-        console.log(
-          "[fetchDucks] Found ducks in kiosk:",
-          kioskDucks.length,
-          "ducks:",
-          kioskDucks
-        );
-      } else {
-        console.log("[fetchDucks] User has no kiosk yet (no ducks minted)");
+      if (newlyCreatedDucks.length === 0) {
+        return;
       }
 
-      // Convert kiosk ducks to expected format
-      console.log(
-        "[fetchDucks] Converting",
-        kioskDucks.length,
-        "ducks to expected format"
-      );
-      const currentDucks = kioskDucks.map((duck) => ({
-        data: {
-          objectId: duck.id,
-          content: {
-            dataType: "moveObject" as const,
-            type: `${CONTRACTS.PACKAGE_ID}::duck_nft::DuckNFT`,
-            hasPublicTransfer: false,
-            fields: {
-              name: duck.name,
-              rarity: duck.rarity,
-              image_url: duck.imageUrl,
-              description: duck.description,
-              mint_timestamp: duck.mintTimestamp,
-              pack_type: duck.packType,
-            },
-          },
-        },
-      }));
+      const newDucksWithDetails = await Promise.all(
+        newlyCreatedDucks.map(async (change: any) => {
+          try {
+            const objectId = change.objectId;
+            const objectData = await client.getObject({
+              id: objectId,
+              options: {
+                showContent: true,
+              },
+            });
 
-      console.log(
-        "[fetchDucks] Total converted ducks:",
-        currentDucks.length,
-        "ducks:",
-        currentDucks
+            return {
+              data: objectData.data,
+            };
+          } catch (error) {
+            console.error("[fetchDucks] Error fetching duck details:", error);
+            return null;
+          }
+        })
       );
 
-      // Get previously seen duck IDs from localStorage
-      const storageKey = `seenDuckIds_${currentAccount!.address}`;
-      const previousDuckIds = JSON.parse(
-        localStorage.getItem(storageKey) || "[]"
-      );
-      const currentDuckIds = currentDucks
-        .map((duck) => duck.data?.objectId)
-        .filter(Boolean);
+      const validNewDucks = newDucksWithDetails.filter((duck) => duck !== null);
 
-      // Find newly minted ducks (IDs that weren't in the previous list)
-      const newDuckIds = currentDuckIds.filter(
-        (id) => !previousDuckIds.includes(id)
-      );
-
-      if (newDuckIds.length > 0) {
-        console.log("🎉 Found new ducks:", newDuckIds);
-        const newDucks = currentDucks.filter((duck) =>
-          newDuckIds.includes(duck.data?.objectId)
-        );
-        setNewlyMintedDucks(newDucks);
+      if (validNewDucks.length > 0) {
+        setNewlyMintedDucks(validNewDucks);
       }
-
-      // Update localStorage with current duck IDs
-      localStorage.setItem(storageKey, JSON.stringify(currentDuckIds));
-
-      console.log(
-        "[fetchDucks] Setting ownedDucks to:",
-        currentDucks.length,
-        "ducks"
-      );
-      // setOwnedDucks(currentDucks);
-      console.log("[fetchDucks] COMPLETE");
     } catch (error) {
       console.error("[fetchDucks] Error fetching ducks:", error);
-      // setOwnedDucks([]);
+    }
+  };
+
+  const handleIncrement = (tiers: string) => {
+    if (!isShowBuy) return;
+
+    if (rarity && tiers === rarity) {
+      const limit = maxLimit;
+
+      if (amount >= limit) return;
+
+      setAmount(amount + 1);
+      increment(tiers);
     }
   };
 
   return (
     <>
+      <Toaster />
       <SuccessMint newlyMintedDucks={newlyMintedDucks} />
       {isShowBuy && rarity !== null && (
         <>
           <button
+            onMouseEnter={hover}
+            onMouseDown={btnClick}
             disabled={isHatching}
             onClick={() => {
               reset();
@@ -404,7 +635,7 @@ const PayNow = () => {
               height={86}
               width={153}
               className={cn(
-                "z-[99] absolute bottom-[8rem] left-0 hover:opacity-50 ease-out duration-200",
+                "z-[99] absolute bottom-[8rem] left-0 hover:opacity-50 ease-out duration-200 max-w-[100px] md:max-w-[153px] w-full",
                 `${
                   isHatching
                     ? "opacity-50 cursor-not-allowed"
@@ -414,6 +645,8 @@ const PayNow = () => {
             />
           </button>
           <button
+            onMouseEnter={hover}
+            onMouseDown={btnClick}
             disabled={isHatching}
             onClick={() => {
               // reset();
@@ -429,7 +662,7 @@ const PayNow = () => {
               height={86}
               width={175}
               className={cn(
-                "z-[99] absolute bottom-[8rem] right-0 hover:opacity-50 ease-out duration-200",
+                "z-[99] absolute bottom-[8rem] right-0 hover:opacity-50 ease-out duration-200 max-w-[110px] md:max-w-[175px]",
                 `${
                   isHatching
                     ? "opacity-50 cursor-not-allowed"
@@ -441,27 +674,45 @@ const PayNow = () => {
         </>
       )}
 
-      <div className="absolute bottom-[0rem] pb-[8rem] flex flex-row justify-center items-center z-[98] w-full">
-        <BuyCard
-          image={"/assets/game/egg-market/buy-basic.png"}
-          rarity_tiers={"basic"}
-          height={79}
-          width={198}
-        />
+      <div className="absolute bottom-[0rem] pb-[13rem] flex flex-row justify-center items-center z-[98] w-full">
+        {egg_market.map((data: any, index: any) => {
+          // const isVisible = isTierVisible(data.tiers as RarityType);
 
-        <BuyCard
-          image={"/assets/game/egg-market/buy-rare.png"}
-          rarity_tiers={"rare"}
-          height={79}
-          width={198}
-        />
+          const isVisible = rarity == null || rarity === data.tiers;
 
-        <BuyCard
-          image={"/assets/game/egg-market/buy-golden.png"}
-          rarity_tiers={"golden"}
-          height={79}
-          width={221}
-        />
+          // Basic sold out?
+
+          return (
+            <BuyCard
+              key={index}
+              image={data?.btnImage}
+              rarity_tiers={data?.tiers}
+              height={79}
+              width={198}
+              maxLimit={amount >= maxLimit}
+              disabled={
+                !isShowBuy ||
+                !isVisible ||
+                amount > maxLimit ||
+                (perTypeSupply?.basicRemaining === 0 &&
+                  data?.tiers === "basic") ||
+                (perTypeSupply?.rareRemaining === 0 &&
+                  data?.tiers === "rare") ||
+                (perTypeSupply?.goldenRemaining === 0 &&
+                  data?.tiers === "golden")
+              }
+              handleIncrement={() => {
+                if (isVisible) {
+                  setRarity(data.tiers as RarityType);
+                  setIsShowBuy(true);
+                }
+                if (isShowBuy) {
+                  handleIncrement(data.tiers);
+                }
+              }}
+            />
+          );
+        })}
       </div>
     </>
   );
